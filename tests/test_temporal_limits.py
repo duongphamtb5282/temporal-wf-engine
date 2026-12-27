@@ -92,6 +92,15 @@ def test_the_longest_way_through_a_branch_counts():
     assert found == too_many("each", 1100)
 
 
+def test_a_very_long_branch_is_still_counted():
+    """``RULE_ENGINE_MAX_STEPS`` can be raised far above what Python can recurse."""
+    long = {f"s{n}": request(f"s{n + 1}") for n in range(3000)}
+
+    found = reasons("each", each=for_each(1, "s0"), **long, s3000=BRANCH_END)
+
+    assert found == too_many("each", 3000)
+
+
 def test_the_branches_of_a_fork_are_added_up():
     found = reasons(
         "fork",

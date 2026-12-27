@@ -111,13 +111,7 @@ class TemporalRuntime:
         self._start(run)
 
     def signal(self, signal: FlowSignal) -> None:
-        message = messages.SignalMessage(
-            id=signal.pk,
-            name=signal.name,
-            payload=signal.payload,
-            received_at=signal.received_at,
-        )
-        self._start(signal.run, messages.SIGNAL, message)
+        self._start(signal.run, messages.SIGNAL, self._built(_signal_message, signal))
 
     def cancel(self, run: FlowRun) -> None:
         self._start(run, messages.CANCEL)
@@ -148,8 +142,8 @@ class TemporalRuntime:
         raise RuntimeUnavailable(f"{self.name} gave a status that is not known.")
 
     def ping(self) -> None:
-        """Asks for a run that does not exist. Unlike a health check, this needs the same parts
-        of the server, the same namespace and the same rights as real work."""
+        """Asks for a run that does not exist. Unlike a health check, this needs the namespace
+        and the right to read in it. It does not prove the right to start runs."""
         try:
             self._status(_PROBE_ID)
         except RunClosed:
@@ -169,7 +163,7 @@ class TemporalRuntime:
     def _start(self, run: FlowRun, signal: str | None = None, *arguments: Any) -> None:
         """Starts the workflow unless it runs already, and gives it the signal in the same call.
         So a signal, or a cancel, of a run whose start got lost still arrives."""
-        run_input = _run_input(run)
+        run_input = self._built(_run_input, run)
         self._call(
             lambda client: client.start_workflow(
                 messages.WORKFLOW,
@@ -192,6 +186,16 @@ class TemporalRuntime:
         )
         return description.status
 
+    def _built(self, build: Callable[[Any], Any], row: FlowRun | FlowSignal) -> Any:
+        try:
+            return build(row)
+        except ValueError:  # of pydantic, and its text quotes the row
+            error = self._cannot_be_built()
+        raise error
+
+    def _cannot_be_built(self) -> RuntimeMisconfigured:
+        return RuntimeMisconfigured(f"{self.name}: the message for the run cannot be built.")
+
     def _call(
         self, use: Callable[[Client], Awaitable[Any]], *, seconds: float = CALL_SECONDS
     ) -> Any:
@@ -201,6 +205,8 @@ class TemporalRuntime:
             error = RuntimeUnavailable(f"{self.name} did not answer within {seconds:g} seconds.")
         except (TemporalError, CodecError) as raised:
             error = _translated(self.name, raised)
+        except ValueError:  # of pydantic, which turns the message into JSON only here
+            error = self._cannot_be_built()
         # Not inside ``except``: the error of the SDK would stay attached to ours.
         raise error
 
@@ -228,6 +234,15 @@ def _run_input(run: FlowRun) -> messages.RunInput:
             default_join_timeout_seconds=engine_conf.get("DEFAULT_JOIN_TIMEOUT_SECONDS"),
             max_wait_seconds=engine_conf.get("MAX_WAIT_SECONDS"),
         ),
+    )
+
+
+def _signal_message(signal: FlowSignal) -> messages.SignalMessage:
+    return messages.SignalMessage(
+        id=signal.pk,
+        name=signal.name,
+        payload=signal.payload,
+        received_at=signal.received_at,
     )
 
 

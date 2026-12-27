@@ -11,13 +11,7 @@ from pathlib import Path
 
 import pytest
 
-TEST_SERVER = Path(
-    os.environ.get(
-        "TEMPORAL_TEST_SERVER",
-        "/private/tmp/claude-501/s/772853520558/scratchpad/temporal-server/"
-        "temporal-test-server-sdk-python-1.38.0",
-    )
-)
+TEST_SERVER = Path(os.environ.get("TEMPORAL_TEST_SERVER", "temporal-test-server"))
 
 
 def free_port() -> int:

@@ -22,6 +22,7 @@ from temporalio import workflow
 from temporalio.api.common.v1 import GrpcStatus
 from temporalio.api.errordetails.v1 import NamespaceNotFoundFailure, NotFoundFailure
 from temporalio.client import Client, WorkflowExecutionStatus, WorkflowQueryFailedError
+from temporalio.converter import WorkflowSerializationContext
 from temporalio.exceptions import ApplicationError, TemporalError
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.worker import Worker
@@ -36,9 +37,9 @@ from rule_engine.runtime import (
 )
 from rule_engine.semantics import trail
 from rule_engine_temporal import client as client_module
-from rule_engine_temporal import messages
+from rule_engine_temporal import conf, messages
 from rule_engine_temporal.client import ERRORS, TemporalRuntime
-from rule_engine_temporal.codec import CodecError
+from rule_engine_temporal.codec import CodecError, data_converter
 
 from .temporal_server import Door, free_port, running_server
 
@@ -183,13 +184,10 @@ def save_signal():
 def ask(server):
     """Asks the server with a client of the test, so that nothing of the code under test helps."""
 
-    def go(use, *, converter=True):
-        from rule_engine_temporal import conf
-        from rule_engine_temporal.codec import data_converter
-
+    def go(use, *, converter=True, namespace="default"):
         async def main():
             extra = {"data_converter": data_converter(conf.codec_keys())} if converter else {}
-            return await use(await Client.connect(server, **extra))
+            return await use(await Client.connect(server, namespace=namespace, **extra))
 
         return asyncio.run(main())
 
@@ -347,6 +345,44 @@ def test_a_run_that_has_ended_is_never_started_again(
     assert len(history(run).events) == len(before.events)
 
 
+def test_a_run_belongs_to_the_configured_namespace(server, connect_to, run, ask):
+    connect_to(server, NAMESPACE="engine-eu").start(run)
+
+    async def given(client):
+        """Each payload is bound to the namespace, so this reads it as a worker there would."""
+        found = await client.get_workflow_handle(f"run:{run.pk}").fetch_history()
+        started = found.events[0].workflow_execution_started_event_attributes
+        place = WorkflowSerializationContext(
+            namespace=client.namespace, workflow_id=f"run:{run.pk}"
+        )
+        converter = client.data_converter.with_context(place)
+        return await converter.decode(started.input.payloads, [messages.RunInput])
+
+    assert [each.run_id for each in ask(given, namespace="engine-eu")] == [str(run.pk)]
+    with pytest.raises(RPCError) as error:
+        ask(given, namespace="default")
+    assert error.value.status is RPCStatusCode.NOT_FOUND
+
+
+def test_every_call_names_the_configured_namespace(connect_to, run, monkeypatch):
+    connected = []
+
+    async def connect(address, **options):
+        connected.append((address, options["namespace"]))
+        raise RuntimeError("no server")
+
+    monkeypatch.setattr(client_module.Client, "connect", connect)
+    monkeypatch.setattr(client_module, "_process", client_module._Process())
+    runtime = connect_to("temporal.example.com:7233", NAMESPACE="engine-eu")
+
+    with pytest.raises(RuntimeUnavailable):
+        runtime.ping()
+    with pytest.raises(RuntimeUnavailable):
+        asyncio.run(runtime.connection())
+
+    assert connected == [("temporal.example.com:7233", "engine-eu")] * 2
+
+
 def test_no_value_can_be_read_in_the_history(runtime, worker, run, history, save_signal):
     runtime.signal(save_signal(run, "fail", order=SECRET))
     wait_until_closed(runtime, run)
@@ -497,6 +533,36 @@ def test_every_status_has_one_meaning(answers, run, status):
 
     assert str(error.value) == f"{NAME} {ERRORS[status][1]}. ({status.name})"
     # The error of the SDK is not attached either, or a log would show its text.
+    assert (error.value.__cause__, error.value.__context__) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("_case", "change"),
+    [
+        ("cannot be built", {"input": [SECRET]}),
+        ("cannot be written", {"input": {"order_id": f"{SECRET}\ud800"}}),
+    ],
+)
+def test_a_run_that_cannot_be_sent(runtime, run, _case, change):
+    """Its row was written past the service. The error of pydantic would quote the value."""
+    for name, value in change.items():
+        setattr(run, name, value)
+
+    with pytest.raises(RuntimeMisconfigured) as error:
+        runtime.start(run)
+
+    assert str(error.value) == f"{NAME}: the message for the run cannot be built."
+    assert (error.value.__cause__, error.value.__context__) == (None, None)
+
+
+def test_a_signal_that_cannot_be_sent(runtime, run, save_signal):
+    signal = save_signal(run)
+    signal.payload = [SECRET]
+
+    with pytest.raises(RuntimeMisconfigured) as error:
+        runtime.signal(signal)
+
+    assert str(error.value) == f"{NAME}: the message for the run cannot be built."
     assert (error.value.__cause__, error.value.__context__) == (None, None)
 
 
@@ -836,6 +902,13 @@ TLS_NEEDED = f"{NAME}: TLS must have the paths CERT and KEY. False turns it off,
     [
         ({"ADDRESS": ""}, f"{NAME}: ADDRESS is missing."),
         ({"NAMESPACE": None}, f"{NAME}: NAMESPACE is missing."),
+        ({"ADDRESS": 5}, f"{NAME}: ADDRESS must be text."),
+        ({"NAMESPACE": 5}, f"{NAME}: NAMESPACE must be text."),
+        ({"TASK_QUEUE_PREFIX": None}, f"{NAME}: TASK_QUEUE_PREFIX must be text."),
+        (
+            {"ADDRESS": "https://temporal.example.com:7233"},
+            f"{NAME}: ADDRESS must look like host:port.",
+        ),
         ({"ADRESS": "x"}, f"{NAME}: unknown options: ADRESS"),
         ({"TLS": None}, TLS_NEEDED),
         ({"TLS": True}, TLS_NEEDED),

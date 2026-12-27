@@ -86,13 +86,20 @@ def read_options(name: str, options: Mapping[str, Any]) -> tuple[Cluster, str]:
     for option in ("ADDRESS", "NAMESPACE"):
         if not options.get(option):
             raise RuntimeMisconfigured(f"{name}: {option} is missing.")
+    prefix = options.get("TASK_QUEUE_PREFIX", get("TASK_QUEUE_PREFIX"))
+    texts = {**options, "TASK_QUEUE_PREFIX": prefix}
+    for option in ("ADDRESS", "NAMESPACE", "TASK_QUEUE_PREFIX"):
+        if not isinstance(texts[option], str):
+            raise RuntimeMisconfigured(f"{name}: {option} must be text.")
+    if "://" in options["ADDRESS"]:
+        raise RuntimeMisconfigured(f"{name}: ADDRESS must look like host:port.")
     cluster = Cluster(
         address=options["ADDRESS"],
         namespace=options["NAMESPACE"],
         tls=_tls_files(name, options.get("TLS", get("TLS"))),
         codec_keys=codec_keys(),
     )
-    return cluster, options.get("TASK_QUEUE_PREFIX", get("TASK_QUEUE_PREFIX"))
+    return cluster, prefix
 
 
 def _tls_files(name: str, paths: Any) -> TlsFiles | None:

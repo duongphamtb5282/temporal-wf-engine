@@ -1,7 +1,6 @@
 """What the Temporal runtime cannot run (AD-8, AD-31)."""
 
 from collections.abc import Iterator
-from functools import cache
 
 from rule_engine.registry import get_action
 from rule_engine.schema.definition import (
@@ -71,17 +70,28 @@ def _fork_activities(definition: FlowDefinition, step: Step) -> int:
     """In the worst case: each branch takes its longest way, and each attempt but the last fails.
     What Temporal itself repeats does not count, because it adds nothing to the history."""
 
-    @cache
-    def longest_from(key: str) -> int:
-        here = definition.steps[key]
-        after = (longest_from(target) for _, target in step_edges(here))
-        return _activities(here) + max(after, default=0)
-
     if isinstance(step, ParallelStep):
-        return sum(longest_from(branch.start) for branch in step.branches.values())
+        return sum(_longest_from(definition, branch.start) for branch in step.branches.values())
     if isinstance(step, ForEachStep):
-        return step.max_items * longest_from(step.body.start)
+        return step.max_items * _longest_from(definition, step.body.start)
     return 0
+
+
+def _longest_from(definition: FlowDefinition, start: str) -> int:
+    """Without recursion, because a branch can have more steps than Python can recurse."""
+    longest: dict[str, int] = {}
+    waiting = [start]
+    while waiting:
+        here = definition.steps[waiting[-1]]
+        after = [target for _, target in step_edges(here)]
+        unknown = [target for target in after if target not in longest]
+        if unknown:
+            waiting.extend(unknown)
+            continue
+        longest[waiting.pop()] = _activities(here) + max(
+            (longest[target] for target in after), default=0
+        )
+    return longest[start]
 
 
 def _activities(step: Step) -> int:
