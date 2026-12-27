@@ -35,7 +35,6 @@ from flow_core.models import (
 )
 
 from . import hooks
-from .migrations_helper import tables_as_of
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -47,11 +46,11 @@ WAITING = {
         "e": {"type": "end", "outcome": "ok"},
     },
 }
-AUDIT = "rule_engine_flowaudit"
+AUDIT = "flow_core_flowaudit"
 RECORDS = {
     "FlowAudit": (AUDIT, "finished_at", "run_id", "outcome"),
-    "FlowChangeEvent": ("rule_engine_flowchangeevent", "created_at", "id", "reason"),
-    "FlowControlEvent": ("rule_engine_flowcontrolevent", "created_at", "id", "reason"),
+    "FlowChangeEvent": ("flow_core_flowchangeevent", "created_at", "id", "reason"),
+    "FlowControlEvent": ("flow_core_flowcontrolevent", "created_at", "id", "reason"),
 }
 README = Path(__file__).parent.parent / "README.md"
 NO_COPIES = "No copies were compared, so this does not show that nobody replaced the anchors."
@@ -71,7 +70,7 @@ def store(anchor):
 def _store(settings):
     STORED.clear()
     BROKEN.clear()
-    settings.RULE_ENGINE_AUDIT_ANCHOR_STORE = store
+    settings.FLOW_AUDIT_ANCHOR_STORE = store
 
 
 @pytest.fixture
@@ -187,14 +186,14 @@ def _command(name, *args):
 
 
 def _anchor():
-    out, err, error = _command("rule_engine_audit_anchor")
+    out, err, error = _command("flow_audit_anchor")
     assert (err, error) == ([], None)
     return out
 
 
 def _verify(*args):
     """The problems, and what else it says. It must fail exactly when there are problems."""
-    out, problems, error = _command("rule_engine_audit_verify", *args)
+    out, problems, error = _command("flow_audit_verify", *args)
     if problems:
         assert error == f"The audit is not unchanged: {len(problems)} problem(s)."
     else:
@@ -306,17 +305,17 @@ def test_failed_hook_gets_the_missed_anchors_later_and_in_order(write, next_hour
     write("FlowAudit")
     BROKEN.append(1)
     message = (
-        "RULE_ENGINE_AUDIT_ANCHOR_STORE failed for anchor 1 with ConnectionError. "
+        "FLOW_AUDIT_ANCHOR_STORE failed for anchor 1 with ConnectionError. "
         "The next run tries again."
     )
 
-    assert _command("rule_engine_audit_anchor") == (
+    assert _command("flow_audit_anchor") == (
         ["Made anchor 1 for 1 row(s)."],
         [],
         message,
     )
     next_hour()
-    assert _command("rule_engine_audit_anchor")[2] == message
+    assert _command("flow_audit_anchor")[2] == message
     assert (STORED, AuditAnchor.objects.filter(handed_over_at=None).count()) == ([], 2)
 
     BROKEN.clear()
@@ -332,7 +331,7 @@ def test_failed_hook_gets_the_missed_anchors_later_and_in_order(write, next_hour
 
 def test_failed_command_exits_with_1(write):
     """As cron sees it."""
-    result = _process("rule_engine_audit_verify").communicate(timeout=60)
+    result = _process("flow_audit_verify").communicate(timeout=60)
 
     assert result == (
         f"Checked 0 row(s) and 0 anchor(s).\n{NO_COPIES}\n",
@@ -343,12 +342,12 @@ def test_failed_command_exits_with_1(write):
 
 def test_anchors_without_a_hook_wait_for_one(write):
     write("FlowAudit")
-    with override_settings(RULE_ENGINE_AUDIT_ANCHOR_STORE=None):
-        result = _command("rule_engine_audit_anchor")
+    with override_settings(FLOW_AUDIT_ANCHOR_STORE=None):
+        result = _command("flow_audit_anchor")
 
     assert result == (
         ["Made anchor 1 for 1 row(s)."],
-        ["RULE_ENGINE_AUDIT_ANCHOR_STORE is not set, so the anchors have no copy."],
+        ["FLOW_AUDIT_ANCHOR_STORE is not set, so the anchors have no copy."],
         None,
     )
     assert _anchor()[-1] == "Handed over anchor 1."
@@ -360,7 +359,7 @@ def _process(command):
         env={
             **os.environ,
             "DJANGO_SETTINGS_MODULE": "tests.settings",
-            "RULE_ENGINE_TEST_DB_NAME": connection.settings_dict["NAME"],
+            "FLOW_TEST_DB_NAME": connection.settings_dict["NAME"],
         },
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -371,7 +370,7 @@ def _process(command):
 def test_two_processes_at_once_make_one_anchor(write, next_hour):
     write("FlowAudit")
     with ThreadPoolExecutor(max_workers=6) as pool:
-        futures = [_in_thread(pool, _command, "rule_engine_audit_anchor") for _ in range(6)]
+        futures = [_in_thread(pool, _command, "flow_audit_anchor") for _ in range(6)]
         results = [future.result() for future in futures]
 
     assert [(err, error) for _, err, error in results] == [([], None)] * 6
@@ -385,7 +384,7 @@ def test_two_processes_at_once_make_one_anchor(write, next_hour):
 def test_waits_for_another_process_only_for_a_while(write, monkeypatch):
     monkeypatch.setattr(anchors, "LOCK_TIMEOUT", "100ms")
     with ThreadPoolExecutor(max_workers=1) as pool, anchors._one_at_a_time(anchors._MAKE_LOCK):
-        _, _, error = _in_thread(pool, _command, "rule_engine_audit_anchor").result(timeout=20)
+        _, _, error = _in_thread(pool, _command, "flow_audit_anchor").result(timeout=20)
 
     assert error == "Gave up, run it again later: canceling statement due to lock timeout"
     assert AuditAnchor.objects.exists() is False
@@ -399,9 +398,9 @@ def test_hook_that_hangs_does_not_stop_the_next_anchor(write, next_hour, setting
         entered.set()
         assert leave.wait(timeout=20)
 
-    settings.RULE_ENGINE_AUDIT_ANCHOR_STORE = hang
+    settings.FLOW_AUDIT_ANCHOR_STORE = hang
     with ThreadPoolExecutor(max_workers=1) as pool:
-        first = _in_thread(pool, _command, "rule_engine_audit_anchor")
+        first = _in_thread(pool, _command, "flow_audit_anchor")
         assert entered.wait(timeout=20)
         next_hour()
         try:
@@ -417,7 +416,7 @@ def test_refuses_a_database_that_counts_transactions_from_the_start(anchored, ne
     AuditAnchor.objects.filter(number=2).update(snapshot=f"{2**60}:{2**60}:")
     next_hour()
 
-    _, _, error = _command("rule_engine_audit_anchor")
+    _, _, error = _command("flow_audit_anchor")
 
     assert error.startswith("The transaction numbers of this database are lower than")
     assert AuditAnchor.objects.count() == 2
@@ -468,7 +467,7 @@ def test_transaction_older_than_the_allowed_clock_difference_is_no_false_alarm(
     write, next_hour, settings
 ):
     """The begin of the transaction counts, not how long ago the row's time is."""
-    settings.RULE_ENGINE_AUDIT_CLOCK_SKEW_SECONDS = 0
+    settings.FLOW_AUDIT_CLOCK_SKEW_SECONDS = 0
     began, go_on = threading.Event(), threading.Event()
 
     def slow():
@@ -582,11 +581,11 @@ def test_many_rows_with_an_old_time_are_counted(anchored):
 
 def test_row_inserted_past_the_trigger_is_detected(anchored):
     """Whoever owns the table can switch the trigger off and pretend that the row is old."""
-    _sql(f"ALTER TABLE {AUDIT} DISABLE TRIGGER rule_engine_note_transaction")
+    _sql(f"ALTER TABLE {AUDIT} DISABLE TRIGGER flow_core_note_transaction")
     try:
         _insert_copy("FlowAudit", anchored["FlowAudit"][0], hours=3)
     finally:
-        _sql(f"ALTER TABLE {AUDIT} ENABLE TRIGGER rule_engine_note_transaction")
+        _sql(f"ALTER TABLE {AUDIT} ENABLE TRIGGER flow_core_note_transaction")
 
     first = AuditAnchor.objects.get(number=1)
     problems = _verify()[1]
@@ -607,7 +606,7 @@ def test_row_that_no_anchor_would_ever_cover_is_detected(
 ):
     table, _, key, _ = RECORDS[record]
     pk = anchored[record][0].pk
-    _sql(f"ALTER TABLE {table} DISABLE TRIGGER rule_engine_note_transaction")
+    _sql(f"ALTER TABLE {table} DISABLE TRIGGER flow_core_note_transaction")
     try:
         added = _insert_copy(record, anchored[record][0], hours=0)
         _sql(
@@ -616,7 +615,7 @@ def test_row_that_no_anchor_would_ever_cover_is_detected(
             [added],
         )
     finally:
-        _sql(f"ALTER TABLE {table} ENABLE TRIGGER rule_engine_note_transaction")
+        _sql(f"ALTER TABLE {table} ENABLE TRIGGER flow_core_note_transaction")
     assert added != pk
     next_hour()
     _anchor()
@@ -742,7 +741,7 @@ def test_refuses_copies_that_are_none(anchored, tmp_path, text):
     path = tmp_path / "copies.jsonl"
     path.write_text(text)
 
-    result = _command("rule_engine_audit_verify", f"--copies={path}")
+    result = _command("flow_audit_verify", f"--copies={path}")
 
     assert result == ([], [], "--copies must have one anchor as a JSON object on each line.")
 
@@ -792,7 +791,7 @@ def months_later(anchored, real_months, monkeypatch):
 
 def test_dropped_month_past_retention_is_no_false_alarm(months_later):
     name = months_later(14)
-    out, _, error = _command("rule_engine_audit_partitions", "--drop-expired")
+    out, _, error = _command("flow_audit_partitions", "--drop-expired")
     assert (out[-1], error) == (f"Dropped {name}.", None)
     assert FlowAudit.objects.exists() is False
 
@@ -878,34 +877,12 @@ def test_reads_the_rows_in_batches(write, monkeypatch):
         _anchor()
 
     assert _covered(AuditAnchor.objects.get()) == {"FlowChangeEvent": 5}
-    reads = [q["sql"] for q in queries if 'FROM "rule_engine_flowchangeevent"' in q["sql"]]
+    reads = [q["sql"] for q in queries if 'FROM "flow_core_flowchangeevent"' in q["sql"]]
     assert len(reads) == 1
     assert "DECLARE" in reads[0]
 
 
 # ------------------------------------------------------------------------------- migrations
-
-
-def test_rows_from_before_the_upgrade_are_covered_and_not_rewritten(write):
-    """A worker of the previous release does not name the new columns."""
-    with tables_as_of("0018_release_key"):
-        _sql(
-            "INSERT INTO rule_engine_flowchangeevent (scope, flow_id, flow_slug, action,"
-            " hash_before, hash_after, actor_kind, actor_id, reason, created_at) VALUES"
-            " ('acme', 1, 'orders', 'CREATE', '', '', 'user', '7', '', now() - interval '2 days')"
-        )
-    old = FlowChangeEvent.objects.get()
-    assert (old.transaction_id, old.transaction_started_at) == (0, None)
-    _sql(
-        "INSERT INTO rule_engine_flowchangeevent (scope, flow_id, flow_slug, action,"
-        " hash_before, hash_after, actor_kind, actor_id, reason, created_at) VALUES"
-        " ('acme', 1, 'orders', 'EDIT', '', '', 'user', '7', '', now())"
-    )
-
-    _anchor()
-
-    assert _covered(AuditAnchor.objects.get()) == {"FlowChangeEvent": 2}
-    assert _verify()[1] == []
 
 
 def test_every_partition_has_a_valid_index(db):
@@ -925,14 +902,14 @@ def grants():
     """The SQL of the README, for a role that exists only during the test. Before it the role has
     all rights, now and on new tables, as many databases are set up."""
     (sql,) = re.findall(r"```sql\n(-- Rights on the audit.*?)```", README.read_text(), re.S)
-    assert "rule_engine_app" in sql
-    role = f"rule_engine_app_{uuid.uuid4().hex[:12]}"
+    assert "flow_app" in sql
+    role = f"flow_app_{uuid.uuid4().hex[:12]}"
     _sql(f"CREATE ROLE {role} LOGIN PASSWORD 'test'")
     try:
         _sql(f"GRANT ALL ON ALL TABLES IN SCHEMA public TO {role}")
         _sql(f"GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO {role}")
         _sql(f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO {role}")
-        yield role, sql.replace("rule_engine_app", role)
+        yield role, sql.replace("flow_app", role)
     finally:
         _sql(f"DROP OWNED BY {role}")
         _sql(f"DROP ROLE {role}")
@@ -971,7 +948,7 @@ def test_role_with_the_grants_of_the_readme_can_only_add_and_read(
     assert f"{AUDIT}_default" in tables
 
     with _connect_as(role) as app:
-        for table in [*tables, "rule_engine_auditanchor"]:
+        for table in [*tables, "flow_core_auditanchor"]:
             for statement in (
                 f"UPDATE {table} SET {_a_column(table)} = {_a_column(table)}",
                 f"DELETE FROM {table}",
@@ -980,14 +957,14 @@ def test_role_with_the_grants_of_the_readme_can_only_add_and_read(
             ):
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     app.execute(statement)
-        for table in [*(table for table, *_ in RECORDS.values()), "rule_engine_auditanchor"]:
+        for table in [*(table for table, *_ in RECORDS.values()), "flow_core_auditanchor"]:
             app.execute(f"SELECT * FROM {table}")
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            app.execute("INSERT INTO rule_engine_auditanchor DEFAULT VALUES")
+            app.execute("INSERT INTO flow_core_auditanchor DEFAULT VALUES")
 
 
 def _a_column(table):
-    return {"rule_engine_auditanchor": "root"}.get(
+    return {"flow_core_auditanchor": "root"}.get(
         table, "outcome" if table.startswith(AUDIT) else "reason"
     )
 
@@ -1090,7 +1067,7 @@ FORBIDDEN = {"error": {"code": "FORBIDDEN", "message": "Permission denied."}}
     ],
 )
 def test_authorization(client, two_flows, _case, token, scope_resolver, status, body):
-    with override_settings(RULE_ENGINE_SCOPE_RESOLVER=f"tests.hooks.{scope_resolver}"):
+    with override_settings(FLOW_SCOPE_RESOLVER=f"tests.hooks.{scope_resolver}"):
         response = _get(client, token, flow="order")
 
     assert response.status_code == status

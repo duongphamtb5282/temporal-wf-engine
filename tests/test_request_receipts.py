@@ -1,9 +1,6 @@
 """A request that can change something is written down before it is sent (AD-35, ADR 0054)."""
 
-from io import StringIO
-
 import pytest
-from django.core.management import call_command
 from django.db import connection
 
 from flow_common.errors import ErrorCategory
@@ -92,7 +89,7 @@ def test_sent_is_committed_before_the_call_and_done_after(
         other = connection.copy()
         try:
             with other.cursor() as cursor:
-                cursor.execute("SELECT step_key, state FROM rule_engine_stepreceipt")
+                cursor.execute("SELECT step_key, state FROM flow_core_stepreceipt")
                 seen.extend(cursor.fetchall())
         finally:
             other.close()
@@ -408,17 +405,3 @@ def test_late_answer_changes_nothing(
     assert _receipts(run) == [("charge", 1, ReceiptState.UNKNOWN, {})]
     assert len(FakeSender.calls) == 1
     assert run.steps.get(step_key="charge").error_code == LOST
-
-
-# ----------------------------------------------------------------------------- the migration
-
-
-def test_foreign_key_does_not_wait_long_for_the_runs(db):
-    out = StringIO()
-    call_command("sqlmigrate", "rule_engine", "0008_step_receipt", stdout=out)
-    statements = out.getvalue().splitlines()
-
-    limits = [line for line in statements if "lock_timeout" in line]
-    assert limits == ["SET LOCAL lock_timeout = '5s';"]
-    key = next(line for line in statements if "REFERENCES" in line)
-    assert statements.index(limits[0]) < statements.index(key)

@@ -1,33 +1,25 @@
 from flow_common.principal import Principal
 
 STAFF = Principal(
-    kind="user", id="1", permissions=frozenset({"flows.run", "flows.signal", "rule_engine.author"})
+    kind="user", id="1", permissions=frozenset({"flows.run", "flows.signal", "flow.author"})
 )
 
-OPERATOR = Principal(
-    kind="user", id="3", permissions=frozenset({"flows.run", "rule_engine.operate"})
-)
+OPERATOR = Principal(kind="user", id="3", permissions=frozenset({"flows.run", "flow.operate"}))
 
 VIEWER = Principal(kind="user", id="2", permissions=frozenset({"flows.run"}))
 
-AUDITOR = Principal(kind="user", id="5", permissions=frozenset({"rule_engine.audit"}))
+AUDITOR = Principal(kind="user", id="5", permissions=frozenset({"flow.audit"}))
 
-APPROVER = Principal(
-    kind="user", id="4", permissions=frozenset({"flows.run", "rule_engine.approve"})
-)
+APPROVER = Principal(kind="user", id="4", permissions=frozenset({"flows.run", "flow.approve"}))
 
-COMPOSER = Principal(
-    kind="user", id="7", permissions=frozenset({"flows.run", "rule_engine.compose"})
-)
+COMPOSER = Principal(kind="user", id="7", permissions=frozenset({"flows.run", "flow.compose"}))
 
-SECOND_AUTHOR = Principal(
-    kind="user", id="6", permissions=frozenset({"flows.run", "rule_engine.author"})
-)
+SECOND_AUTHOR = Principal(kind="user", id="6", permissions=frozenset({"flows.run", "flow.author"}))
 
 AUTHOR_AND_APPROVER = Principal(
     kind="user",
     id="8",
-    permissions=frozenset({"flows.run", "rule_engine.author", "rule_engine.approve"}),
+    permissions=frozenset({"flows.run", "flow.author", "flow.approve"}),
 )
 
 TOKENS = {

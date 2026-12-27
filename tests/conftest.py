@@ -87,7 +87,7 @@ def connector(db):
 @pytest.fixture
 def remote(settings, monkeypatch):
     """A runtime besides ``postgres``, under the name ``REMOTE``. See ``FakeRuntime``."""
-    settings.RULE_ENGINE_RUNTIMES = {REMOTE: {"CLASS": "tests.runtimes.FakeRuntime"}}
+    settings.FLOW_RUNTIMES = {REMOTE: {"CLASS": "tests.runtimes.FakeRuntime"}}
     fake = FakeRuntime(REMOTE, {})
     monkeypatch.setattr(runtime, "_remote", {REMOTE: fake})
     return fake
@@ -106,7 +106,7 @@ def make_remote_flow(make_flow, remote):
 @pytest.fixture
 def approval_off(settings):
     """Authors publish alone. For tests of ``publish_version`` itself."""
-    settings.RULE_ENGINE_REQUIRE_APPROVAL = False
+    settings.FLOW_REQUIRE_APPROVAL = False
 
 
 @pytest.fixture

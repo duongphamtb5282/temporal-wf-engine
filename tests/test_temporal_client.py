@@ -117,7 +117,7 @@ def server():
 
 @pytest.fixture(autouse=True)
 def codec_key(settings):
-    settings.RULE_ENGINE_TEMPORAL_CODEC_KEYS = [CODEC_KEY]
+    settings.FLOW_TEMPORAL_CODEC_KEYS = [CODEC_KEY]
 
 
 @pytest.fixture
@@ -225,9 +225,9 @@ def wait_until_closed(runtime, run):
 
 
 def test_start_gives_the_workflow_everything_it_needs(runtime, worker, run, seen, settings):
-    settings.RULE_ENGINE_MAX_ITEMS = 17
-    settings.RULE_ENGINE_MAX_WAIT_SECONDS = 18
-    settings.RULE_ENGINE_DEFAULT_JOIN_TIMEOUT_SECONDS = 19
+    settings.FLOW_MAX_ITEMS = 17
+    settings.FLOW_MAX_WAIT_SECONDS = 18
+    settings.FLOW_DEFAULT_JOIN_TIMEOUT_SECONDS = 19
 
     runtime.start(run)
 
@@ -740,7 +740,7 @@ def test_after_a_fork_parent_and_child_both_work(server):
     root = Path(__file__).parent.parent
     code = f"from django.conf import settings\n{FORK}".replace(
         "django.setup()",
-        f"django.setup()\nsettings.RULE_ENGINE_TEMPORAL_CODEC_KEYS = [{CODEC_KEY!r}]",
+        f"django.setup()\nsettings.FLOW_TEMPORAL_CODEC_KEYS = [{CODEC_KEY!r}]",
     )
     result = subprocess.run(
         [sys.executable, "-W", "ignore", "-c", code, server],
@@ -829,7 +829,7 @@ def test_both_sides_show_a_certificate(tls_door, certificates, connect_to):
 
 
 def test_tls_paths_can_come_from_the_setting(tls_door, certificates, settings):
-    settings.RULE_ENGINE_TEMPORAL_TLS = tls_options(certificates)
+    settings.FLOW_TEMPORAL_TLS = tls_options(certificates)
 
     TemporalRuntime(NAME, {"ADDRESS": tls_door.address, "NAMESPACE": "default"}).ping()
 
@@ -938,13 +938,13 @@ def test_an_address_that_is_none(connect_to):
 
 
 def test_no_key_no_runtime(settings):
-    settings.RULE_ENGINE_TEMPORAL_CODEC_KEYS = []
+    settings.FLOW_TEMPORAL_CODEC_KEYS = []
 
     with pytest.raises(RuntimeMisconfigured) as error:
         TemporalRuntime(NAME, GOOD)
 
     assert str(error.value) == (
-        "RULE_ENGINE_TEMPORAL_CODEC_KEYS is not set. Make a key with: openssl rand -base64 32"
+        "FLOW_TEMPORAL_CODEC_KEYS is not set. Make a key with: openssl rand -base64 32"
     )
 
 
@@ -956,7 +956,7 @@ def test_keys_do_not_show_in_a_printed_runtime():
 
 def test_prefix_of_the_queues(settings):
     assert TemporalRuntime(NAME, GOOD).task_queue("flow") == "flow"
-    settings.RULE_ENGINE_TEMPORAL_TASK_QUEUE_PREFIX = "blue-"
+    settings.FLOW_TEMPORAL_TASK_QUEUE_PREFIX = "blue-"
     assert TemporalRuntime(NAME, GOOD).task_queue("flow") == "blue-flow"
     given = {**GOOD, "TASK_QUEUE_PREFIX": "green-"}
     assert TemporalRuntime(NAME, given).task_queue("flow") == "green-flow"

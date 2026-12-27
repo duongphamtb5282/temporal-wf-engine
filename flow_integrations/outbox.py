@@ -1,7 +1,7 @@
 """Delivery of messages written by publish steps (the transactional outbox relay).
 
 The step writes a ``FlowOutbox`` row in its own transaction. The relay claims due rows with
-``FOR UPDATE SKIP LOCKED``, calls ``RULE_ENGINE_MESSAGE_PUBLISHER`` outside any lock, then marks
+``FOR UPDATE SKIP LOCKED``, calls ``FLOW_MESSAGE_PUBLISHER`` outside any lock, then marks
 the row sent. A relay that dies after publishing but before marking sends the message again
 once its lease runs out, so delivery is at least once: consumers drop duplicates by the
 ``message-id`` header. Messages of one key are not ordered across relays.

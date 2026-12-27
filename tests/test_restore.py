@@ -179,7 +179,7 @@ MAY = [
 def test_who_may(client, flow, settings, path, _case, token, scope_resolver, status):
     if path == "enable/":
         service.set_enabled(flow, False)
-    settings.RULE_ENGINE_SCOPE_RESOLVER = f"tests.hooks.{scope_resolver}"
+    settings.FLOW_SCOPE_RESOLVER = f"tests.hooks.{scope_resolver}"
     before = _stored()
 
     response = _post(client, path, {"version": 1, "reason": REASON}, token)
@@ -312,7 +312,7 @@ def _reject(flow):
 def test_version_that_is_not_published_cannot_be_restored(
     client, flow, settings, _case, prepare, require_approval
 ):
-    settings.RULE_ENGINE_REQUIRE_APPROVAL = require_approval
+    settings.FLOW_REQUIRE_APPROVAL = require_approval
     service.create_draft(flow, _content("third"), principal=STAFF)
     prepare(flow)
     before = _stored()
@@ -361,7 +361,7 @@ COUNTS = [
 def test_which_approvals_count_for_a_restore(
     client, flow, first, settings, basis, require_approval, counts
 ):
-    settings.RULE_ENGINE_REQUIRE_APPROVAL = require_approval
+    settings.FLOW_REQUIRE_APPROVAL = require_approval
     _set_basis(first, basis)
     before = _stored()
 
@@ -377,7 +377,7 @@ def test_which_approvals_count_for_a_restore(
 def test_same_approvals_count_when_it_is_published_again(
     flow, first, settings, basis, require_approval, counts
 ):
-    settings.RULE_ENGINE_REQUIRE_APPROVAL = require_approval
+    settings.FLOW_REQUIRE_APPROVAL = require_approval
     _set_basis(first, basis)
     before = _stored()
 
@@ -403,7 +403,7 @@ def test_same_approvals_count_when_it_is_published_again(
 def test_version_without_a_record_for_its_hash_cannot_be_restored(
     client, flow, first, settings, _case, break_it, require_approval
 ):
-    settings.RULE_ENGINE_REQUIRE_APPROVAL = require_approval
+    settings.FLOW_REQUIRE_APPROVAL = require_approval
     break_it(FlowApproval.objects.filter(version=first))
     before = _stored()
 

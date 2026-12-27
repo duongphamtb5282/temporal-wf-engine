@@ -29,12 +29,10 @@ from flow_core.models import (
 )
 
 from .hooks import APPROVER, AUTHOR_AND_APPROVER, SECOND_AUTHOR, STAFF
-from .migrations_helper import migrate_to, migrate_to_latest, tables_as_of
 from .second_person import publish
 from .threads import crew
 
 SLUG = "order"
-BEFORE = "0023_approve_existing_versions"
 REASON = "The price is wrong."
 WITH_INPUT = {
     "input": {"fields": [{"name": "a", "type": "string"}]},
@@ -157,7 +155,7 @@ MAY = [
 @pytest.mark.parametrize("path", ["approve/", "reject/"])
 @pytest.mark.parametrize(("_case", "token", "scope_resolver", "status"), MAY)
 def test_who_may_decide(client, submitted, settings, path, _case, token, scope_resolver, status):
-    settings.RULE_ENGINE_SCOPE_RESOLVER = f"tests.hooks.{scope_resolver}"
+    settings.FLOW_SCOPE_RESOLVER = f"tests.hooks.{scope_resolver}"
     before = _stored()
     data = {"definition_hash": submitted.definition_hash, "reason": REASON}
 
@@ -190,7 +188,7 @@ def test_who_may_not_decide_does_not_learn_which_flows_exist(client, db, path):
 def test_who_may_read_the_whole_flow(
     client, submitted, settings, _case, token, scope_resolver, status
 ):
-    settings.RULE_ENGINE_SCOPE_RESOLVER = f"tests.hooks.{scope_resolver}"
+    settings.FLOW_SCOPE_RESOLVER = f"tests.hooks.{scope_resolver}"
 
     response = _call(client, "get", "", token=token)
 
@@ -244,14 +242,14 @@ def _edited_the_layout(flow):
     lifecycle.submit(flow, principal=STAFF)
 
 
-def _edited_during_the_deploy(flow):
-    """A worker of the previous release writes the event only."""
+def _edit_only_in_the_history(flow):
+    """An edit that only the change history names, as code that writes past the engine leaves it."""
     _edited_early_on(flow)
     FlowDraftEditor.objects.filter(editor_id=AUTHOR_AND_APPROVER.id).delete()
 
 
 @pytest.mark.parametrize(
-    "prepare", [_submitted_it, _edited_early_on, _edited_the_layout, _edited_during_the_deploy]
+    "prepare", [_submitted_it, _edited_early_on, _edited_the_layout, _edit_only_in_the_history]
 )
 def test_whoever_took_part_cannot_approve(client, flow, prepare):
     prepare(flow)
@@ -740,12 +738,12 @@ def _publish_like_the_previous_release(flow, version):
     """It sets no approval, and the trigger of 0022 does not know who approves."""
     with connection.cursor() as cursor:
         cursor.execute(
-            "UPDATE rule_engine_flowversion SET status = 'PUBLISHED', definition_hash = %s,"
+            "UPDATE flow_core_flowversion SET status = 'PUBLISHED', definition_hash = %s,"
             " published_at = now() WHERE id = %s",
             [canonical_hash(version.definition), version.pk],
         )
         cursor.execute(
-            "UPDATE rule_engine_flow SET active_version_id = %s WHERE id = %s",
+            "UPDATE flow_core_flow SET active_version_id = %s WHERE id = %s",
             [version.pk, flow.pk],
         )
 
@@ -761,37 +759,6 @@ def test_previous_release_can_still_publish(flow):
         "",
         "",
     )
-
-
-@pytest.mark.django_db(transaction=True)
-def test_migration_takes_editors_from_the_history_again(flow, submitted):
-    service.create_draft(flow, _content("newer"), principal=AUTHOR_AND_APPROVER)
-    before = set(FlowDraftEditor.objects.values_list("version_id", "editor_kind", "editor_id"))
-    live = flow.versions.get(number=1)
-    FlowDraftEditor.objects.filter(editor_id=AUTHOR_AND_APPROVER.id).delete()
-    assert FlowDraftEditor.objects.filter(version=submitted).exists() is True
-
-    with tables_as_of(BEFORE):
-        pass
-
-    after = FlowDraftEditor.objects.values_list("version_id", "editor_kind", "editor_id")
-    assert set(after) == before
-    assert len(after) == len(before)
-    assert FlowDraftEditor.objects.filter(version=live).count() == 1
-
-
-@pytest.mark.django_db(transaction=True)
-def test_going_back_leaves_no_record_that_claims_an_unknown_approver(flow):
-    version = flow.versions.get()
-    try:
-        migrate_to(BEFORE)
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT basis FROM rule_engine_flowapproval")
-            assert cursor.fetchall() == [(ApprovalBasis.BEFORE_APPROVAL,)]
-    finally:
-        migrate_to_latest()
-
-    assert _record(version) == (version.definition_hash, ApprovalBasis.BEFORE_APPROVAL, "", "")
 
 
 @pytest.mark.parametrize(

@@ -86,7 +86,7 @@ def retention_months() -> int:
     # ``True`` is an int too.
     if type(months) is not int or months < 1:
         raise InvalidRetention(
-            "RULE_ENGINE_AUDIT_RETENTION_MONTHS must be a whole number of months, 1 or more, "
+            "FLOW_AUDIT_RETENTION_MONTHS must be a whole number of months, 1 or more, "
             f"not {months!r}."
         )
     return months

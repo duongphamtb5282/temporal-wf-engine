@@ -1,6 +1,6 @@
 """Hooks that hand ready work to a worker. The database is the source of truth.
 
-The default dispatcher does nothing: run ``manage.py rule_engine_process_due`` (or call
+The default dispatcher does nothing: run ``manage.py flow_process_due`` (or call
 ``flow_legacy.scheduler.process_due``) on a short interval. A Celery dispatcher is
 available in ``flow_legacy.celery_support``.
 """

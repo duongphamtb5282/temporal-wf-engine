@@ -1,12 +1,9 @@
 """The audit names the build of the worker that ran each step with an effect (AD-38, ADR 0056)."""
 
-import threading
-
 import pytest
 from django.apps import apps
 from django.core.exceptions import ImproperlyConfigured
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.test.utils import CaptureQueriesContext
 
 from flow_common import clock, conf
@@ -20,19 +17,11 @@ from flow_legacy import runner
 from .conftest import WorkerDied
 from .fakes import FakeSender, json_response
 from .hooks import OPERATOR
-from .migrations_helper import (
-    APP,
-    migrate_to_latest,
-    table_files,
-    tables_as_of,
-    wait_for_a_blocked_change,
-)
 
-BEFORE = "0016_waiting_runs_by_key"
 FIRST, SECOND = "a1", "b2"
 END = {"type": "end", "outcome": "ok"}
 FORWARD, UNDO, CONFIRM = "FORWARD", "COMPENSATION", "CONFIRM"
-STEP_TABLE, RECEIPT_TABLE = "rule_engine_flowsteprun", "rule_engine_stepreceipt"
+STEP_TABLE, RECEIPT_TABLE = "flow_core_flowsteprun", "flow_core_stepreceipt"
 
 
 def _request(path, next_step, *, method="POST", **extra):
@@ -71,7 +60,7 @@ def deploy(settings):
     """From now on the workers are of this build."""
 
     def use(build):
-        settings.RULE_ENGINE_BUILD_ID = build
+        settings.FLOW_BUILD_ID = build
 
     return use
 
@@ -385,7 +374,7 @@ def test_run_that_ends_before_the_step_is_recorded_names_the_sender(
     elif ending == "cancel":
         service.cancel_run(scope, run.pk, principal=OPERATOR)
     else:
-        settings.RULE_ENGINE_MAX_REQUEUES = 0
+        settings.FLOW_MAX_REQUEUES = 0
     time_travel(wait)
     settle()
 
@@ -403,7 +392,7 @@ def test_run_that_ends_before_the_step_is_recorded_names_the_sender(
 @pytest.fixture
 def one_branch_at_a_time(settings):
     """A worker does not claim the sibling together with the branch that charges."""
-    settings.RULE_ENGINE_CLAIM_BATCH_SIZE = 1
+    settings.FLOW_CLAIM_BATCH_SIZE = 1
 
 
 def _fork(charge, sibling, policy):
@@ -489,8 +478,8 @@ def test_request_still_under_way_when_the_run_ends_names_its_build(
 def test_unrecorded_request_is_listed_with_what_is_known(
     connector, make_flow, start, settle, time_travel, deploy, die, scope, state, sent_by, expected
 ):
-    """Its worker may have written the answer down, or be of an older release. A request that
-    certainly had no effect is not listed."""
+    """Its worker may have written the answer down, or not. A request that certainly had no effect
+    is not listed."""
     run = _die_while_charging(
         CHARGE, make_flow=make_flow, start=start, settle=settle, deploy=deploy, die=die
     )
@@ -534,9 +523,9 @@ def test_receipts_are_only_read_if_a_worker_was_lost(
 @pytest.mark.parametrize("value", ["missing", "", None])
 def test_build_is_unknown_without_the_setting(make_flow, start, settings, value):
     if value == "missing":
-        assert not hasattr(settings, "RULE_ENGINE_BUILD_ID")
+        assert not hasattr(settings, "FLOW_BUILD_ID")
     else:
-        settings.RULE_ENGINE_BUILD_ID = value
+        settings.FLOW_BUILD_ID = value
 
     run = start(make_flow({"start": "write", "steps": {"write": _action("done"), "done": END}}))
 
@@ -547,7 +536,7 @@ def test_build_is_unknown_without_the_setting(make_flow, start, settings, value)
 def test_longest_build_id_is_kept(make_flow, start, deploy):
     longest = "x" * conf.MAX_BUILD_ID_LENGTH
     deploy(longest)
-    apps.get_app_config(APP).ready()
+    apps.get_app_config("flow_core").ready()
 
     run = start(make_flow({"start": "write", "steps": {"write": _action("done"), "done": END}}))
 
@@ -569,10 +558,10 @@ def test_process_does_not_start_with_a_bad_build_id(deploy, _case, value):
     deploy(value)
 
     with pytest.raises(ImproperlyConfigured) as error:
-        apps.get_app_config(APP).ready()
+        apps.get_app_config("flow_core").ready()
 
     assert str(error.value) == (
-        "RULE_ENGINE_BUILD_ID must be a text of at most 200 visible ASCII characters."
+        "FLOW_BUILD_ID must be a text of at most 200 visible ASCII characters."
     )
 
 
@@ -588,70 +577,3 @@ def test_trail_stores_each_build_once():
 
     assert size(*[FIRST] * 8) - size(*[""] * 8) == 8 * 2 + 1 + len(FIRST)
     assert size(*[FIRST] * 4, *[SECOND] * 4) - size(*[FIRST] * 8) == 1 + len(SECOND)
-
-
-# ------------------------------------------------------------------------------- the deploy
-
-
-@pytest.mark.django_db(transaction=True)
-def test_step_of_the_previous_release_names_no_build(make_flow, start, settle, time_travel, deploy):
-    """Its workers go on after the migration and do not know the columns."""
-    pause = {"type": "delay", "seconds": 60, "next": "done"}
-    run = start(make_flow({"start": "pause", "steps": {"pause": pause, "done": END}}))
-    settle()
-    old = MigrationExecutor(connection).loader.project_state((APP, BEFORE)).apps
-    row = {"run_id": run.pk, "step_key": "write"}
-    old.get_model(APP, "FlowStepRun").objects.create(**row, status="SUCCEEDED")
-    old.get_model(APP, "StepReceipt").objects.create(**row, state="DONE")
-    deploy(SECOND)
-    time_travel(60)
-    settle()
-
-    assert ("write", FORWARD, 1, "") in _builds(run)
-    assert StepReceipt.objects.get().build_id == ""
-
-
-@pytest.mark.django_db(transaction=True)
-def test_migration_keeps_the_rows_and_does_not_rewrite_them(make_flow, start, deploy):
-    deploy(FIRST)
-    run = start(make_flow({"start": "write", "steps": {"write": _action("done"), "done": END}}))
-    with tables_as_of(BEFORE):
-        files = table_files(STEP_TABLE, RECEIPT_TABLE)
-
-    assert list(run.steps.values_list("step_key", "build_id")) == [("write", ""), ("done", "")]
-    assert table_files(STEP_TABLE, RECEIPT_TABLE) == files
-
-
-@pytest.mark.django_db(transaction=True)
-def test_migration_does_not_deadlock_with_a_failing_run(make_flow, start):
-    """A failing run records its step, and then reads the receipts in the same transaction."""
-    run = start(make_flow({"start": "done", "steps": {"done": END}}))
-    other = connection.copy()
-    errors = []
-
-    def migrate():
-        try:
-            migrate_to_latest()
-        except Exception as error:  # noqa: BLE001 - handed to the test
-            errors.append(error)
-        finally:
-            connection.close()
-
-    try:
-        with tables_as_of(BEFORE):
-            migration = threading.Thread(target=migrate)
-            with other.cursor() as cursor:
-                cursor.execute("BEGIN")
-                cursor.execute(
-                    f"UPDATE {STEP_TABLE} SET duration_ms = 7 WHERE run_id = %s", [run.pk]
-                )
-                migration.start()
-                wait_for_a_blocked_change(cursor)
-                cursor.execute(f"SELECT count(*) FROM {RECEIPT_TABLE}")
-                cursor.execute("COMMIT")
-            migration.join(timeout=20)
-    finally:
-        other.close()
-
-    assert errors == []
-    assert run.steps.values_list("duration_ms", "build_id").get() == (7, "")

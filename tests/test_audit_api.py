@@ -208,7 +208,7 @@ def test_authorization(client, make_flow, start, _case, token, scope_resolver, s
     run = start(make_flow(SIMPLE), principal=hooks.VIEWER)
     assert FlowAudit.objects.get().run_id == run.pk
 
-    with override_settings(RULE_ENGINE_SCOPE_RESOLVER=f"tests.hooks.{scope_resolver}"):
+    with override_settings(FLOW_SCOPE_RESOLVER=f"tests.hooks.{scope_resolver}"):
         response = _get(client, run.pk, token)
 
     assert response.status_code == status
@@ -230,7 +230,7 @@ def test_refusal_does_not_tell_whether_the_run_exists(client, db, token):
 def test_permission_is_a_setting(client, make_flow, start):
     run = start(make_flow(SIMPLE))
 
-    with override_settings(RULE_ENGINE_AUDIT_PERMISSION="host.compliance"):
+    with override_settings(FLOW_AUDIT_PERMISSION="host.compliance"):
         response = _get(client, run.pk)
 
     assert (response.status_code, response.json()) == (403, DENIED)

@@ -2,7 +2,7 @@
 
 An action is a typed Python function registered by name. It declares its input and output
 models, the permission it needs, whether it is safe to repeat, and the error codes it raises.
-Registration is explicit: list your action modules in ``RULE_ENGINE_ACTION_MODULES``.
+Registration is explicit: list your action modules in ``FLOW_ACTION_MODULES``.
 """
 
 import inspect

@@ -148,7 +148,7 @@ def test_signal_records_its_sender(connector, make_flow, start):
 
 
 @pytest.mark.django_db(transaction=True)
-@override_settings(RULE_ENGINE_TRACE_EXPORTER="tests.test_tracing_and_scale.export_span")
+@override_settings(FLOW_TRACE_EXPORTER="tests.test_tracing_and_scale.export_span")
 def test_exporter_receives_one_span_per_step_without_values(connector, make_flow, start):
     EXPORTED.clear()
     flow = make_flow(_chain(3))
@@ -178,7 +178,7 @@ def test_exporter_receives_one_span_per_step_without_values(connector, make_flow
 
 
 @pytest.mark.django_db(transaction=True)
-@override_settings(RULE_ENGINE_TRACE_EXPORTER="tests.test_tracing_and_scale.failing_exporter")
+@override_settings(FLOW_TRACE_EXPORTER="tests.test_tracing_and_scale.failing_exporter")
 def test_exporter_failure_does_not_fail_the_run(connector, make_flow, start):
     flow = make_flow(_chain(2))
 
@@ -383,7 +383,7 @@ def test_run_list_paging_does_not_skip_runs_created_at_the_same_instant(
 
 
 @pytest.mark.django_db(transaction=True)
-@override_settings(RULE_ENGINE_TRACE_EXPORTER="tests.test_tracing_and_scale.export_span")
+@override_settings(FLOW_TRACE_EXPORTER="tests.test_tracing_and_scale.export_span")
 def test_exporter_receives_one_root_span_for_the_run(connector, make_flow, start):
     EXPORTED.clear()
     flow = make_flow(_chain(2))

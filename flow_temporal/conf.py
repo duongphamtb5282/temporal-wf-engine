@@ -1,5 +1,5 @@
-"""Settings of the Temporal runtime, ``RULE_ENGINE_TEMPORAL_<NAME>``, and the options of one
-cluster in ``RULE_ENGINE_RUNTIMES``. Read when a runtime is created, never in workflow code."""
+"""Settings of the Temporal runtime, ``FLOW_TEMPORAL_<NAME>``, and the options of one
+cluster in ``FLOW_RUNTIMES``. Read when a runtime is created, never in workflow code."""
 
 import base64
 import binascii
@@ -15,7 +15,7 @@ from .codec import KEY_BYTES
 
 DEFAULTS: dict[str, Any] = {
     # Base64 of 32 random bytes each. The first encrypts, all of them decrypt. Not the keys of
-    # ``RULE_ENGINE_SECRET_KEYS``.
+    # ``FLOW_SECRET_KEYS``.
     "CODEC_KEYS": [],
     # Paths: {"CERT": ..., "KEY": ..., "CA": ..., "SERVER_NAME": ...}, the last two optional.
     # ``False`` connects without TLS and is for development and tests only.
@@ -49,13 +49,13 @@ class Cluster:
 
 
 def get(name: str) -> Any:
-    return getattr(settings, f"RULE_ENGINE_TEMPORAL_{name}", DEFAULTS[name])
+    return getattr(settings, f"FLOW_TEMPORAL_{name}", DEFAULTS[name])
 
 
 def codec_keys() -> tuple[bytes, ...]:
     """The error names the position of a bad key and never shows it."""
     values = get("CODEC_KEYS")
-    where = "RULE_ENGINE_TEMPORAL_CODEC_KEYS"
+    where = "FLOW_TEMPORAL_CODEC_KEYS"
     if not isinstance(values, (list, tuple)):
         raise RuntimeMisconfigured(f"{where} must be a list of keys.")
     if not values:

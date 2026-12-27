@@ -12,7 +12,7 @@ from flow_core.models import ControlAction, FlowControlEvent, FlowRun, RunStatus
 
 from . import actions
 
-OPERATOR = Principal(kind="user", id="3", permissions=frozenset({"rule_engine.operate"}))
+OPERATOR = Principal(kind="user", id="3", permissions=frozenset({"flow.operate"}))
 REASON = "customer withdrew the order"
 
 
@@ -138,7 +138,7 @@ def test_cancel_endpoint_forbids_a_viewer(client, make_flow, start, settle):
     assert FlowControlEvent.objects.exists() is False
 
 
-@override_settings(RULE_ENGINE_MAX_PENDING_RUNS_PER_SCOPE=2, RULE_ENGINE_RETRY_AFTER_SECONDS=7)
+@override_settings(FLOW_MAX_PENDING_RUNS_PER_SCOPE=2, FLOW_RETRY_AFTER_SECONDS=7)
 def test_async_start_is_refused_when_too_many_runs_are_pending(client, make_flow, start):
     flow = make_flow(_waiting_flow())
     start(flow, {})
@@ -158,7 +158,7 @@ def test_async_start_is_refused_when_too_many_runs_are_pending(client, make_flow
     assert FlowRun.objects.count() == 2
 
 
-@override_settings(RULE_ENGINE_MAX_PENDING_RUNS_PER_SCOPE=1)
+@override_settings(FLOW_MAX_PENDING_RUNS_PER_SCOPE=1)
 def test_synchronous_flows_are_not_limited(make_flow, start):
     flow = make_flow(
         {"output": {}, "start": "done", "steps": {"done": {"type": "end", "outcome": "ok"}}}
@@ -169,7 +169,7 @@ def test_synchronous_flows_are_not_limited(make_flow, start):
     assert [run.status for run in runs] == [RunStatus.SUCCEEDED] * 3
 
 
-@override_settings(RULE_ENGINE_MAX_PENDING_RUNS_PER_SCOPE=0)
+@override_settings(FLOW_MAX_PENDING_RUNS_PER_SCOPE=0)
 def test_zero_turns_admission_control_off(make_flow, start):
     flow = make_flow(_waiting_flow())
 

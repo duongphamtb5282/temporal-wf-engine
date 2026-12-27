@@ -21,6 +21,7 @@ TMP-00 contracts ─┬─ TMP-01 port, rows, service ──────┬─ T
 - TMP-00 to TMP-03: done.
 - TMP-04: done on 2026-12-27, not committed yet. Two independent reviews; the second passed, and the user approved it in the gate. Follow-ups (low): an undo by a request is not blocked after `resolve_step`; the lock test covers only `run_action`, `resolve_step` and `finalize_run`; the second span export of a repeated `finalize_run` is untested; the principal loader runs while the run is held; a repeated undo by an action reports no duration. The `SCOPE_CONTEXT` startup check belongs to TMP-07. The workflow (TMP-05) must send `WaitCall.credited_seconds` and `ResolveCall.kind`.
 - Root packages `flow_*`: done on 2026-12-27, committed by the user as 449c96c; gate COMPLETE after two reviews, approved by the user. Receipt `receipts/RESTRUCTURE-flow-packages-nexus-engineer.json`.
+- Names without the rule engine: done on 2026-12-27 at the user's request ("I do not want include my own rule engine before"). Label and tables `flow_core`, settings `FLOW_*`, commands `flow_*`, permissions `flow.*`, distribution `temporal-wf-engine`, and one initial migration in place of 29 (this is TMP-12 AC3, done early; 33 tests of the upgrade path from the old migrations went with them). The local database credentials in `docker-compose.yml` stay `rule_engine`. The runner (`flow_legacy`) still goes in TMP-12, after Temporal can run every flow (user's choice). Gate COMPLETE after four reviews, approved by the user; receipt `receipts/RENAME-flow-names-nexus-engineer.json`. Not committed yet.
 - TMP-05 to TMP-15: open. TMP-13 to TMP-15 come from [ADR 0059](../adr/0059-align-with-adr-0084-workflow-runtime.md).
 - Known flaky tests, not caused by this plan: `test_audit_anchor::test_transaction_older_than_the_allowed_clock_difference_is_no_false_alarm` (process clock against the Postgres clock in Docker; failed alone on an untouched export of HEAD, passed alone for a reviewer) and `test_runtime::test_claim_reads_only_indexes_without_runs_of_other_runtimes` (depends on the query plan, so on the order of the tests; passes alone).
 
@@ -126,7 +127,7 @@ risk: high. Depends on TMP-08. The user approved point 4 of ADR 0058 on 2026-12-
 risk: critical (removal, migration). Depends on TMP-06, TMP-08, TMP-11.
 - AC1 Runner, claims, branch rows, their indexes, the Celery dispatcher and `rule_engine_process_due` are gone, and so is the behaviour of `semantics_version` 1; no dead code is left.
 - AC2 The Temporal sweeper sends outbox messages and starts runs that wait for a key.
-- AC3 All migrations are replaced by one first migration that gives the same schema, triggers included.
+- AC3 All migrations are replaced by one first migration that gives the same schema, triggers included. (Done on 2026-12-27, column defaults included; the tables of the runner go when this task removes them.)
 - AC4 Every engine test that ran on the Postgres runner runs on Temporal; none is dropped without a stated reason.
 
 #### TMP-13 REST surface against ADR 0084

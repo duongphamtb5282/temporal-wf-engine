@@ -48,13 +48,13 @@ def test_plans_at_volume(make_flow):
         )
     FlowRun.objects.bulk_create(rows, batch_size=5000)
     with connection.cursor() as cur:
-        cur.execute("ANALYZE rule_engine_flowrun")
+        cur.execute("ANALYZE flow_core_flowrun")
         cur.execute(
-            "select pg_size_pretty(pg_total_relation_size('rule_engine_flowrun')), pg_size_pretty(pg_relation_size('rule_engine_flowrun'))"
+            "select pg_size_pretty(pg_total_relation_size('flow_core_flowrun')), pg_size_pretty(pg_relation_size('flow_core_flowrun'))"
         )
         print("\nVOL size total/heap", cur.fetchone())
         cur.execute(
-            "select indexrelname, pg_size_pretty(pg_relation_size(indexrelid)) from pg_stat_user_indexes where relname='rule_engine_flowrun' order by pg_relation_size(indexrelid) desc"
+            "select indexrelname, pg_size_pretty(pg_relation_size(indexrelid)) from pg_stat_user_indexes where relname='flow_core_flowrun' order by pg_relation_size(indexrelid) desc"
         )
         print("VOL indexes", cur.fetchall())
     due = FlowRun.objects.filter(run_due_q(now)).values_list("pk", flat=True)[:100]

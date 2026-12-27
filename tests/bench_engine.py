@@ -189,22 +189,22 @@ def test_bench_audit(connector, make_flow, start, monkeypatch):
             process_due()
             samples[name].append((time.perf_counter() - began) * 1000)
     with connection.cursor() as cursor:
-        cursor.execute("SELECT count(*) FROM rule_engine_flowaudit")
+        cursor.execute("SELECT count(*) FROM flow_core_flowaudit")
         kept = cursor.fetchone()[0]
         columns = "finished_at, started_at, flow_id, version_id, parent_run_id, replay_of_id,"
         columns += " trace_id, version_number, semantics_version, needs_attention, scope,"
         columns += " flow_slug, version_hash, status, outcome, error_code, failed_step,"
         columns += " trigger_kind, requested_by_kind, requested_by_id, trail"
         cursor.execute(
-            f"INSERT INTO rule_engine_flowaudit (run_id, {columns})"
-            f" SELECT gen_random_uuid(), {columns} FROM rule_engine_flowaudit,"
+            f"INSERT INTO flow_core_flowaudit (run_id, {columns})"
+            f" SELECT gen_random_uuid(), {columns} FROM flow_core_flowaudit,"
             " generate_series(1, %s)",
             [100_000 // kept],
         )
         cursor.execute(
             "SELECT sum(pg_table_size(relid)), sum(pg_indexes_size(relid)),"
-            " (SELECT count(*) FROM rule_engine_flowaudit)"
-            " FROM pg_partition_tree('rule_engine_flowaudit') WHERE isleaf"
+            " (SELECT count(*) FROM flow_core_flowaudit)"
+            " FROM pg_partition_tree('flow_core_flowaudit') WHERE isleaf"
         )
         table, indexes, rows = cursor.fetchone()
     medians = {name: statistics.median(values) for name, values in samples.items()}

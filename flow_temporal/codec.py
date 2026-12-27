@@ -44,7 +44,7 @@ KEY_BYTES = 32
 # only keeps a few hostile bytes from filling the memory.
 MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
 
-_ENCODING = b"binary/rule-engine-1"
+_ENCODING = b"binary/flow-1"
 _NONCE_BYTES = 12
 
 
@@ -123,7 +123,7 @@ class EncryptionCodec(PayloadCodec, WithSerializationContext):
 
 def key_id(key: bytes) -> str:
     """Names a key without giving it away. It is computed, so it cannot be mixed up."""
-    return hashlib.sha256(b"rule-engine-temporal key id:" + key).hexdigest()[:16]
+    return hashlib.sha256(b"flow-temporal key id:" + key).hexdigest()[:16]
 
 
 def _decompress(data: bytes) -> bytes:

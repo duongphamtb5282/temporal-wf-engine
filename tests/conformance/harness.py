@@ -120,8 +120,8 @@ def run_on_postgres(flow: Flow, scenario: Scenario, advance: Advance) -> Result:
     events: list[tuple[str, str]] = []
     spans: list[dict[str, Any]] = []
     hooks_on = override_settings(
-        RULE_ENGINE_EVENT_SINK=lambda name, run_pk: events.append((name, run_pk)),
-        RULE_ENGINE_TRACE_EXPORTER=spans.append,
+        FLOW_EVENT_SINK=lambda name, run_pk: events.append((name, run_pk)),
+        FLOW_TRACE_EXPORTER=spans.append,
     )
     with hooks_on, TestCase.captureOnCommitCallbacks(execute=True):
         run = service.start_run(flow.scope, flow.slug, scenario.input, principal=PRINCIPAL)

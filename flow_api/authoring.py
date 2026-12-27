@@ -1,10 +1,10 @@
 """JSON endpoints for building flows: catalog, validation, drafts, submission, publishing,
 run history.
 
-All of them need ``RULE_ENGINE_AUTHOR_PERMISSION`` on the authenticated principal. For submission
-``RULE_ENGINE_COMPOSE_PERMISSION`` is enough. Those who approve need
-``RULE_ENGINE_APPROVE_PERMISSION`` to do so, and it lets them read a flow and its ``diff``. To
-disable, enable or restore a flow takes ``RULE_ENGINE_OPERATE_PERMISSION``.
+All of them need ``FLOW_AUTHOR_PERMISSION`` on the authenticated principal. For submission
+``FLOW_COMPOSE_PERMISSION`` is enough. Those who approve need
+``FLOW_APPROVE_PERMISSION`` to do so, and it lets them read a flow and its ``diff``. To
+disable, enable or restore a flow takes ``FLOW_OPERATE_PERMISSION``.
 """
 
 from collections.abc import Callable

@@ -66,7 +66,7 @@ def dispatcher(kind, pk):
 @pytest.fixture
 def dispatched(settings):
     DISPATCHED.clear()
-    settings.RULE_ENGINE_DISPATCHER = "tests.test_runtime.dispatcher"
+    settings.FLOW_DISPATCHER = "tests.test_runtime.dispatcher"
     return DISPATCHED
 
 
@@ -315,7 +315,7 @@ def test_run_starts_although_its_runtime_is_not_configured_any_more(
     make_remote_flow, start, settings, monkeypatch
 ):
     flow = make_remote_flow(SIGNALLED)
-    settings.RULE_ENGINE_RUNTIMES = {}
+    settings.FLOW_RUNTIMES = {}
     monkeypatch.setattr(runtime, "_remote", {})
 
     run = start(flow)
@@ -527,7 +527,7 @@ def test_claim_reads_only_indexes_without_runs_of_other_runtimes(db):
     with connection.cursor() as cursor:
         cursor.execute("SET LOCAL enable_seqscan = off")
 
-    indexes = set(re.findall(r"flowrun_\w+", due.explain().replace("rule_engine_flowrun", "")))
+    indexes = set(re.findall(r"flowrun_\w+", due.explain().replace("flow_core_flowrun", "")))
 
     assert indexes == {"flowrun_postgres_resume", "flowrun_postgres_heartbeat"}
 
@@ -538,7 +538,7 @@ def test_claim_reads_only_indexes_without_runs_of_other_runtimes(db):
 @pytest.fixture
 def configure(settings, monkeypatch):
     def use(entry):
-        settings.RULE_ENGINE_RUNTIMES = {REMOTE: entry}
+        settings.FLOW_RUNTIMES = {REMOTE: entry}
         monkeypatch.setattr(runtime, "_remote", {})
 
     return use
@@ -575,7 +575,7 @@ def test_class_gets_the_name_and_the_options_once(configure):
 
 
 def test_postgres_is_always_there(settings):
-    settings.RULE_ENGINE_RUNTIMES = {}
+    settings.FLOW_RUNTIMES = {}
 
     assert runtime.get(conf.POSTGRES_RUNTIME) is runtime.POSTGRES
 
@@ -601,7 +601,7 @@ def test_runtime_that_cannot_be_used_is_misconfigured(configure, name, path, mes
 
 
 BAD_NAME = (
-    "RULE_ENGINE_RUNTIMES: {!r} must be temporal:<cluster>, where the cluster has only a-z, 0-9 and"
+    "FLOW_RUNTIMES: {!r} must be temporal:<cluster>, where the cluster has only a-z, 0-9 and"
     " -, with at most 64 characters in all."
 )
 ENTRY = {"CLASS": "tests.runtimes.FakeRuntime"}
@@ -610,10 +610,10 @@ ENTRY = {"CLASS": "tests.runtimes.FakeRuntime"}
 @pytest.mark.parametrize(
     ("value", "message"),
     [
-        ([], "RULE_ENGINE_RUNTIMES must be a dict."),
+        ([], "FLOW_RUNTIMES must be a dict."),
         (
             {"postgres": ENTRY},
-            "RULE_ENGINE_RUNTIMES cannot have postgres, which is always there.",
+            "FLOW_RUNTIMES cannot have postgres, which is always there.",
         ),
         *[
             ({name: ENTRY}, BAD_NAME.format(name))
@@ -622,27 +622,27 @@ ENTRY = {"CLASS": "tests.runtimes.FakeRuntime"}
         ({"temporal:" + "a" * 56: ENTRY}, BAD_NAME.format("temporal:" + "a" * 56)),
         (
             {REMOTE: {}},
-            f"RULE_ENGINE_RUNTIMES: {REMOTE} needs a CLASS, the dotted path of its class.",
+            f"FLOW_RUNTIMES: {REMOTE} needs a CLASS, the dotted path of its class.",
         ),
         (
             {REMOTE: "a.B"},
-            f"RULE_ENGINE_RUNTIMES: {REMOTE} needs a CLASS, the dotted path of its class.",
+            f"FLOW_RUNTIMES: {REMOTE} needs a CLASS, the dotted path of its class.",
         ),
     ],
 )
 def test_process_does_not_start_with_a_bad_setting(settings, value, message):
-    settings.RULE_ENGINE_RUNTIMES = value
+    settings.FLOW_RUNTIMES = value
 
     with pytest.raises(ImproperlyConfigured) as error:
-        apps.get_app_config("rule_engine").ready()
+        apps.get_app_config("flow_core").ready()
 
     assert str(error.value) == message
 
 
 def test_process_starts_with_the_longest_name(settings):
-    settings.RULE_ENGINE_RUNTIMES = {"temporal:" + "a" * 55: ENTRY}
+    settings.FLOW_RUNTIMES = {"temporal:" + "a" * 55: ENTRY}
 
-    apps.get_app_config("rule_engine").ready()
+    apps.get_app_config("flow_core").ready()
 
 
 # --------------------------------------------------------------------- choosing the runtime
@@ -749,7 +749,7 @@ def test_admin_sets_the_runtime(admin, make_flow, remote):
     flow = make_flow(SIMPLE)
 
     response = admin.post(
-        f"/admin/rule_engine/flow/{flow.pk}/change/",
+        f"/admin/flow_core/flow/{flow.pk}/change/",
         {"enabled": "on", "run_permission": flow.run_permission, "runtime": REMOTE},
     )
 
@@ -763,7 +763,7 @@ def test_admin_says_why_a_runtime_is_refused(admin, make_flow, remote):
     remote.reasons = REASONS
 
     response = admin.post(
-        f"/admin/rule_engine/flow/{flow.pk}/change/",
+        f"/admin/flow_core/flow/{flow.pk}/change/",
         {"enabled": "on", "run_permission": flow.run_permission, "runtime": REMOTE},
     )
 
@@ -773,15 +773,15 @@ def test_admin_says_why_a_runtime_is_refused(admin, make_flow, remote):
 
 def test_admin_can_take_a_flow_off_a_runtime_that_is_gone(admin, make_remote_flow, settings):
     flow = make_remote_flow(SIMPLE)
-    settings.RULE_ENGINE_RUNTIMES = {}
+    settings.FLOW_RUNTIMES = {}
 
-    page = admin.get(f"/admin/rule_engine/flow/{flow.pk}/change/")
+    page = admin.get(f"/admin/flow_core/flow/{flow.pk}/change/")
 
     assert page.context["adminform"].form.initial["runtime"] == REMOTE
 
 
 def test_admin_offers_no_runtime_for_a_new_flow(admin, remote):
-    form = admin.get("/admin/rule_engine/flow/add/").context["adminform"].form
+    form = admin.get("/admin/flow_core/flow/add/").context["adminform"].form
 
     assert "runtime" not in form.fields
 
@@ -798,8 +798,8 @@ def admission(scope):
 @pytest.fixture
 def host_admits(settings, scope):
     def answer(value):
-        settings.RULE_ENGINE_ADMISSION = "tests.test_runtime.admission"
-        settings.RULE_ENGINE_MAX_PENDING_RUNS_PER_SCOPE = 1
+        settings.FLOW_ADMISSION = "tests.test_runtime.admission"
+        settings.FLOW_MAX_PENDING_RUNS_PER_SCOPE = 1
         ANSWERS[scope] = value
 
     return answer

@@ -54,7 +54,7 @@ def test_action_is_gone_with_its_row(dies_before_the_row):
 
 @pytest.mark.django_db(transaction=True)
 def test_message_is_gone_with_its_row(dies_before_the_row, settings):
-    settings.RULE_ENGINE_PUBLISH_TOPICS = ["orders"]
+    settings.FLOW_PUBLISH_TOPICS = ["orders"]
 
     dies_before_the_row({"type": "publish", "topic": "orders", "next": "done"})
 

@@ -43,7 +43,7 @@ PY
 
 # Only when the settings point at the address of the bundled database.
 start_database() {
-  case "${RULE_ENGINE_TEST_DB_HOST:-localhost}:${RULE_ENGINE_TEST_DB_PORT:-5433}" in
+  case "${FLOW_TEST_DB_HOST:-localhost}:${FLOW_TEST_DB_PORT:-5433}" in
     localhost:5433 | 127.0.0.1:5433) docker compose up -d --wait && database_is_reachable ;;
     *) false ;;
   esac
@@ -51,7 +51,7 @@ start_database() {
 
 if ! database_is_reachable && ! start_database; then
   echo "$probe_error" | tail -n 3 >&2
-  echo "The test database cannot be reached. Check Docker and the RULE_ENGINE_TEST_DB_* variables." >&2
+  echo "The test database cannot be reached. Check Docker and the FLOW_TEST_DB_* variables." >&2
   fail database
 fi
 
@@ -65,7 +65,7 @@ run() {
 
 run lint "$python" -m ruff check .
 run migrations "$python" -m django makemigrations --check --dry-run
-run actions "$python" -m django rule_engine_actions_lock --check tests/actions.lock
+run actions "$python" -m django flow_actions_lock --check tests/actions.lock
 run tests "$python" -m pytest
 
 [ -z "$failed" ] || fail "${failed# }"

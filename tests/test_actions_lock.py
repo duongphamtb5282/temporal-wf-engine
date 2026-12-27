@@ -122,7 +122,7 @@ def lock(tmp_path):
 @pytest.fixture
 def run_lock(lock, capsys):
     def run(*options):
-        call_command("rule_engine_actions_lock", str(lock), *options)
+        call_command("flow_actions_lock", str(lock), *options)
         return capsys.readouterr().out
 
     return run
@@ -138,7 +138,7 @@ def check_fails(run_lock):
         first, *lines = str(caught.value).splitlines()
         assert first.endswith("does not match the registered actions:")
         assert lines[:-1] == [f"- {message}" for message in messages]
-        assert lines[-1].startswith("To update the file, run: manage.py rule_engine_actions_lock ")
+        assert lines[-1].startswith("To update the file, run: manage.py flow_actions_lock ")
         assert caught.value.returncode == 1
 
     return check
@@ -165,7 +165,7 @@ def test_path_defaults_to_the_current_folder(deploy, tmp_path, monkeypatch):
     deploy(HOST)
     monkeypatch.chdir(tmp_path)
 
-    call_command("rule_engine_actions_lock")
+    call_command("flow_actions_lock")
 
     assert list(json.loads((tmp_path / "actions.lock").read_text())) == [
         "pricing.quote",
@@ -178,13 +178,13 @@ def test_path_defaults_to_the_current_folder(deploy, tmp_path, monkeypatch):
 def run_process(tmp_path):
     """Run the command for a host with this source in a new process with this hash seed."""
     (tmp_path / "host_settings.py").write_text(
-        'from tests.settings import *  # noqa\nRULE_ENGINE_ACTION_MODULES = ["host_actions"]\n'
+        'from tests.settings import *  # noqa\nFLOW_ACTION_MODULES = ["host_actions"]\n'
     )
 
     def run(source, seed, *arguments):
         (tmp_path / "host_actions.py").write_text(source)
         result = subprocess.run(
-            [sys.executable, "-m", "django", "rule_engine_actions_lock", *arguments],
+            [sys.executable, "-m", "django", "flow_actions_lock", *arguments],
             env={
                 **os.environ,
                 "PYTHONHASHSEED": seed,
@@ -314,7 +314,7 @@ def test_file_that_cannot_be_written_is_named(deploy, tmp_path):
     lock = tmp_path / "missing" / "actions.lock"
 
     with pytest.raises(CommandError, match=f"^{lock} cannot be written: "):
-        call_command("rule_engine_actions_lock", str(lock))
+        call_command("flow_actions_lock", str(lock))
 
 
 def test_both_models_are_named_when_both_changed(deploy, run_lock, check_fails):
@@ -750,7 +750,7 @@ def test_action_without_readable_source_is_named(deploy, run_lock, lock):
             HOST + EXTRA,
             HOST,
             "pricing.extra: is in the file, but is no longer registered. Before you update the "
-            "file, check that nothing needs it: manage.py rule_engine_action_usage pricing.extra",
+            "file, check that nothing needs it: manage.py flow_action_usage pricing.extra",
             3,
         ),
     ],
@@ -775,7 +775,7 @@ def test_writing_names_the_entries_it_removes(deploy, run_lock, lock):
 
     assert run_lock() == (
         "Removed pricing.extra. Check that nothing needs it: "
-        "manage.py rule_engine_action_usage pricing.extra\n"
+        "manage.py flow_action_usage pricing.extra\n"
         f"Wrote 3 action(s) to {lock}.\n"
     )
 
@@ -787,7 +787,7 @@ def test_check_without_a_file_fails(deploy, run_lock, lock):
         run_lock("--check")
 
     assert str(caught.value) == (
-        f"{lock} does not exist. Create it with: manage.py rule_engine_actions_lock {lock}"
+        f"{lock} does not exist. Create it with: manage.py flow_actions_lock {lock}"
     )
     assert lock.exists() is False
 
@@ -856,7 +856,7 @@ IN_BRANCH = {
 @pytest.fixture
 def find_usage(capsys):
     def find(name="test.write"):
-        call_command("rule_engine_action_usage", name)
+        call_command("flow_action_usage", name)
         return capsys.readouterr().out.splitlines()
 
     return find
@@ -948,7 +948,7 @@ def test_not_used(make_flow, start, settle, find_usage, status):
 
 def test_unknown_action_is_an_error(db, capsys):
     with pytest.raises(CommandError) as caught:
-        call_command("rule_engine_action_usage", "test.unknown")
+        call_command("flow_action_usage", "test.unknown")
 
     assert str(caught.value) == "Action not registered: test.unknown"
     assert caught.value.returncode == 1
@@ -962,7 +962,7 @@ def test_action_that_was_removed_too_early_is_an_error_with_its_usage(
     monkeypatch.delitem(registry._REGISTRY, "test.write")
 
     with pytest.raises(CommandError, match="^Action not registered: test.write$"):
-        call_command("rule_engine_action_usage", "test.write")
+        call_command("flow_action_usage", "test.write")
 
     assert capsys.readouterr().out == "acme/order version 1: active, 0 open run(s)\n"
 
@@ -983,7 +983,7 @@ def test_definition_that_cannot_be_read_is_named(
     FlowVersion.objects.filter(flow=broken).update(definition={"steps": "secret-value"})
 
     with pytest.raises(CommandError) as caught:
-        call_command("rule_engine_action_usage", name)
+        call_command("flow_action_usage", name)
 
     assert capsys.readouterr().out.splitlines() == [
         "acme/a version 1: active, 0 open run(s), definition cannot be read",

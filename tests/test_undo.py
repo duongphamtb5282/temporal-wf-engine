@@ -330,7 +330,7 @@ def test_request_of_a_dead_worker_is_undone(
         states.append(run.receipts.get(step_key="charge").state)
         return real(self, request)
 
-    settings.RULE_ENGINE_PRINCIPAL_LOADER = loader
+    settings.FLOW_PRINCIPAL_LOADER = loader
     interrupt(run, time_travel)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(FakeSender, "send", send)

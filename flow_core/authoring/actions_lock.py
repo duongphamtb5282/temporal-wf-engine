@@ -55,7 +55,7 @@ def removed_actions(locked: Lock, current: Lock) -> list[str]:
 
 
 def usage_command(name: str) -> str:
-    return f"manage.py rule_engine_action_usage {name}"
+    return f"manage.py flow_action_usage {name}"
 
 
 def changed_models(locked: Lock, current: Lock) -> list[str]:

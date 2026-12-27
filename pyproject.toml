@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "temporal-rule-engine"
+name = "temporal-wf-engine"
 version = "0.1.0"
-description = "A Django rule and flow engine that runs every flow on Temporal."
+description = "A Django flow engine that runs every flow on Temporal."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }

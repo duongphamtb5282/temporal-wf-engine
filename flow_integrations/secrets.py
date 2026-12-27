@@ -19,7 +19,7 @@ class SecretInUse(SecretError):
 def _fernet() -> MultiFernet:
     keys = conf.get("SECRET_KEYS")
     if not keys:
-        raise SecretError("RULE_ENGINE_SECRET_KEYS is not configured")
+        raise SecretError("FLOW_SECRET_KEYS is not configured")
     return MultiFernet([Fernet(key if isinstance(key, bytes) else key.encode()) for key in keys])
 
 

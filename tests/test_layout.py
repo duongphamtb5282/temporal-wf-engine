@@ -10,7 +10,7 @@ ALL_PACKAGES = (*ENGINE_PACKAGES, "flow_temporal")
 USES_THE_RUNNER = {
     "flow_core.execution.runtime",
     "flow_core.execution.service",
-    "flow_core.management.commands.rule_engine_process_due",
+    "flow_core.management.commands.flow_process_due",
 }
 
 

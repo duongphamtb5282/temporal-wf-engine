@@ -114,7 +114,7 @@ def get(name: str) -> Runtime:
 
 
 def get_remote(name: str) -> RemoteRuntime:
-    """The runtime that ``RULE_ENGINE_RUNTIMES`` has under this name, made once per process."""
+    """The runtime that ``FLOW_RUNTIMES`` has under this name, made once per process."""
     if name not in _remote:
         with _creating:
             if name not in _remote:

@@ -24,8 +24,8 @@ from flow_core.audit import seal as audit
 from flow_core.models import FlowAudit, FlowRun, RunStatus
 from flow_legacy import runner
 
-COMMAND = "rule_engine_audit_partitions"
-TABLE = "rule_engine_flowaudit"
+COMMAND = "flow_audit_partitions"
+TABLE = "flow_core_flowaudit"
 DEFAULT = f"{TABLE}_default"
 SIMPLE = {"start": "e", "steps": {"e": {"type": "end", "outcome": "ok"}}}
 NOW = "2031-06-15T12:00:00+00:00"
@@ -245,7 +245,7 @@ def _command_in_a_process():
     environment = {
         **os.environ,
         "DJANGO_SETTINGS_MODULE": "tests.settings",
-        "RULE_ENGINE_TEST_DB_NAME": connection.settings_dict["NAME"],
+        "FLOW_TEST_DB_NAME": connection.settings_dict["NAME"],
     }
     return subprocess.Popen(
         [sys.executable, "-m", "django", COMMAND],
@@ -505,7 +505,7 @@ def test_month_is_kept_until_its_last_moment_is_past_retention(
 def test_retention_is_a_setting(three_old_months):
     recent, limit, old = three_old_months
 
-    with override_settings(RULE_ENGINE_AUDIT_RETENTION_MONTHS=12):
+    with override_settings(FLOW_AUDIT_RETENTION_MONTHS=12):
         _run("--drop-expired")
 
     assert _months() == WINDOW | {recent}
@@ -515,12 +515,12 @@ def test_retention_is_a_setting(three_old_months):
 def test_refuses_a_retention_that_is_not_a_number_of_months(three_old_months, retention):
     before = (_bounds(), _rows())
 
-    with override_settings(RULE_ENGINE_AUDIT_RETENTION_MONTHS=retention):
+    with override_settings(FLOW_AUDIT_RETENTION_MONTHS=retention):
         with pytest.raises(CommandError) as error:
             _run("--drop-expired")
 
     assert str(error.value) == (
-        "RULE_ENGINE_AUDIT_RETENTION_MONTHS must be a whole number of months, 1 or more, "
+        "FLOW_AUDIT_RETENTION_MONTHS must be a whole number of months, 1 or more, "
         f"not {retention!r}."
     )
     assert (_bounds(), _rows()) == before

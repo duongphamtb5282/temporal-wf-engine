@@ -45,12 +45,10 @@ class Step:
     retry_delay_ms: int | None = None
     next_step: str = ""
     # Of a decision: the case that held, from 0, or None for the default, and what each check
-    # gave. See ``semantics.conditions.evaluate_condition``. Without checks nothing is known about
-    # the case: a worker of an older release recorded the step.
+    # gave. See ``semantics.conditions.evaluate_condition``.
     case: int | None = None
     checks: str = ""
-    # The build of the worker that ran a step with an effect. Empty for any other
-    # step, and if a worker of an older release recorded it.
+    # The build of the worker that ran a step with an effect. Empty for any other step.
     build: str = ""
 
 

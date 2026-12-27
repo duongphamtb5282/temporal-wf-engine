@@ -12,7 +12,7 @@ from ...audit import partitions
 class Command(BaseCommand):
     help = (
         "Create the audit partitions of this month and the next three, and list those past "
-        "RULE_ENGINE_AUDIT_RETENTION_MONTHS. Run it every day. It deletes nothing without "
+        "FLOW_AUDIT_RETENTION_MONTHS. Run it every day. It deletes nothing without "
         "--drop-expired."
     )
 

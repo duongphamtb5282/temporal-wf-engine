@@ -2,7 +2,7 @@
 
 Settings::
 
-    RULE_ENGINE_DISPATCHER = "flow_legacy.celery_support.celery_dispatcher"
+    FLOW_DISPATCHER = "flow_legacy.celery_support.celery_dispatcher"
 
 Schedule ``flow_legacy.celery_support.sweep`` every few seconds in Celery beat.
 """
@@ -13,17 +13,17 @@ from .runner import advance_branch, advance_run
 from .scheduler import process_due
 
 
-@shared_task(name="rule_engine.advance_run")
+@shared_task(name="flow.advance_run")
 def advance_run_task(pk: str) -> None:
     advance_run(pk)
 
 
-@shared_task(name="rule_engine.advance_branch")
+@shared_task(name="flow.advance_branch")
 def advance_branch_task(pk: str) -> None:
     advance_branch(pk)
 
 
-@shared_task(name="rule_engine.sweep")
+@shared_task(name="flow.sweep")
 def sweep() -> int:
     return process_due()
 

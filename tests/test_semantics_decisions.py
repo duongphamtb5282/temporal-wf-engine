@@ -94,8 +94,8 @@ def test_unsafe_method_is_retried_when_declared_idempotent():
 
 def test_settings_do_not_change_the_decision(settings):
     before = _decide({**EXACT, "max_delay_seconds": 900}, _after("900"))
-    settings.RULE_ENGINE_MAX_RETRY_DELAY_SECONDS = 1
-    settings.RULE_ENGINE_MAX_ATTEMPTS = 1
+    settings.FLOW_MAX_RETRY_DELAY_SECONDS = 1
+    settings.FLOW_MAX_ATTEMPTS = 1
 
     after = _decide({**EXACT, "max_delay_seconds": 900}, _after("900"))
 
@@ -111,8 +111,8 @@ def test_settings_do_not_change_the_decision(settings):
     ],
 )
 def test_engine_applies_its_own_limits(settings, attempt, expected):
-    settings.RULE_ENGINE_MAX_RETRY_DELAY_SECONDS = 7
-    settings.RULE_ENGINE_MAX_ATTEMPTS = 3
+    settings.FLOW_MAX_RETRY_DELAY_SECONDS = 7
+    settings.FLOW_MAX_ATTEMPTS = 3
 
     decision = http_retry.decide_retry(
         RetryPolicy(**EXACT),

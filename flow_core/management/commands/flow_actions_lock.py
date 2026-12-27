@@ -45,7 +45,7 @@ class Command(BaseCommand):
     def _check(
         self, path: Path, locked: actions_lock.Lock | None, current: actions_lock.Lock
     ) -> None:
-        update = f"manage.py rule_engine_actions_lock {path}"
+        update = f"manage.py flow_actions_lock {path}"
         if locked is None:
             raise CommandError(f"{path} does not exist. Create it with: {update}")
         if messages := actions_lock.differences(locked, current):

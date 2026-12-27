@@ -67,7 +67,7 @@ def test_only_the_format_and_the_key_id_are_readable():
     payload = encrypted(SECRET)
 
     assert dict(payload.metadata) == {
-        "encoding": b"binary/rule-engine-1",
+        "encoding": b"binary/flow-1",
         "key": key_id(KEY).encode(),
     }
     assert SECRET.encode() not in payload.SerializeToString()
@@ -186,7 +186,7 @@ def sealed_by_hand(compressed):
     made = EncryptionCodec([KEY]).with_context(workflow_context())
     nonce = os.urandom(12)
     data = made._ciphers[key_id(KEY)].encrypt(nonce, compressed, made._bound_to(key_id(KEY)))
-    metadata = {"encoding": b"binary/rule-engine-1", "key": key_id(KEY).encode()}
+    metadata = {"encoding": b"binary/flow-1", "key": key_id(KEY).encode()}
     return Payload(metadata=metadata, data=nonce + data)
 
 
@@ -245,12 +245,12 @@ def text(key):
 
 
 def test_keys_from_the_settings(settings):
-    settings.RULE_ENGINE_TEMPORAL_CODEC_KEYS = [text(NEW_KEY), text(KEY)]
+    settings.FLOW_TEMPORAL_CODEC_KEYS = [text(NEW_KEY), text(KEY)]
 
     assert conf.codec_keys() == (NEW_KEY, KEY)
 
 
-NAME = "RULE_ENGINE_TEMPORAL_CODEC_KEYS"
+NAME = "FLOW_TEMPORAL_CODEC_KEYS"
 HOW = "Make a key with: openssl rand -base64 32"
 
 
@@ -270,7 +270,7 @@ HOW = "Make a key with: openssl rand -base64 32"
     ],
 )
 def test_bad_keys_are_refused_without_showing_them(settings, _case, value, message):
-    settings.RULE_ENGINE_TEMPORAL_CODEC_KEYS = value
+    settings.FLOW_TEMPORAL_CODEC_KEYS = value
 
     with pytest.raises(RuntimeMisconfigured) as error:
         conf.codec_keys()

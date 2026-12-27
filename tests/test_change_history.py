@@ -1,13 +1,11 @@
 """Every change to a flow leaves one event: who, when, and the hash before and after (AD-27)."""
 
 import json
-import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from django.contrib.auth.models import User
 from django.db import IntegrityError, connection, connections, transaction
-from django.db.migrations.executor import MigrationExecutor
 from django.db.models import ProtectedError
 
 from flow_common import clock
@@ -27,16 +25,9 @@ from flow_core.models import (
 )
 
 from . import hooks
-from .migrations_helper import (
-    APP,
-    migrate_to_latest,
-    table_files,
-    tables_as_of,
-    wait_for_a_blocked_change,
-)
 
 AUTHOR = Principal(kind="app", id="42")
-OPERATOR = Principal(kind="user", id="3", permissions=frozenset({"rule_engine.operate"}))
+OPERATOR = Principal(kind="user", id="3", permissions=frozenset({"flow.operate"}))
 REASON = "the shop is closed"
 SIMPLE = {"start": "e", "steps": {"e": {"type": "end", "outcome": "ok"}}}
 OTHER = {"start": "e", "steps": {"e": {"type": "end", "outcome": "other"}}}
@@ -54,9 +45,6 @@ WAITING = {
         "e": {"type": "end", "outcome": "ok"},
     },
 }
-BEFORE = "0011_sealed_audit_trail"
-MIGRATION = "0012_change_history"
-CONTROL_TABLE = "rule_engine_flowcontrolevent"
 
 # One person changes everything here, so that each change is one event.
 pytestmark = pytest.mark.usefixtures("approval_off")
@@ -388,7 +376,7 @@ def test_event_holds_only_hashes(flow):
 
     assert FlowChangeEvent.objects.count() == 2
     with connection.cursor() as cursor:
-        cursor.execute("SELECT string_agg(e::text, ' ') FROM rule_engine_flowchangeevent e")
+        cursor.execute("SELECT string_agg(e::text, ' ') FROM flow_core_flowchangeevent e")
         assert marker not in cursor.fetchone()[0]
 
 
@@ -505,7 +493,7 @@ def test_api_records_the_caller(client, db):
 # ------------------------------------------------------------------------------ the admin
 
 
-ADMIN = "/admin/rule_engine"
+ADMIN = "/admin/flow_core"
 
 
 @pytest.fixture
@@ -644,7 +632,7 @@ def test_flow_with_a_version_cannot_be_deleted(make_flow, start):
 
 def test_database_refuses_to_delete_a_flow_with_a_version(flow):
     with pytest.raises(IntegrityError), transaction.atomic(), connection.cursor() as cursor:
-        cursor.execute("DELETE FROM rule_engine_flow WHERE id = %s", [flow.pk])
+        cursor.execute("DELETE FROM flow_core_flow WHERE id = %s", [flow.pk])
         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
     assert flow.versions.count() == 1
@@ -658,122 +646,3 @@ def test_history_outlives_a_flow_that_never_had_a_version(db):
 
     event = FlowChangeEvent.objects.get()
     assert (event.flow_id, event.flow_slug) == (pk, "order")
-
-
-# ------------------------------------------------------------------------------- migration
-
-
-def _constraints(table=CONTROL_TABLE):
-    with connection.cursor() as cursor:
-        found = connection.introspection.get_constraints(cursor, table)
-    return {
-        "foreign_keys": [c["foreign_key"] for c in found.values() if c["foreign_key"]],
-        "indexes": sorted(c["columns"] for c in found.values() if not c["foreign_key"]),
-    }
-
-
-def _models_of(name):
-    state = MigrationExecutor(connection).loader.project_state((APP, name))
-    return state.apps
-
-
-@pytest.fixture
-def cancelled_run(make_flow, start, scope):
-    run = start(make_flow(WAITING))
-    service.cancel_run(scope, run.pk, principal=OPERATOR, reason=REASON)
-    return run
-
-
-@pytest.mark.django_db(transaction=True)
-def test_migration_keeps_the_control_events_and_does_not_rewrite_them(cancelled_run):
-    pk = cancelled_run.pk
-    columns = [
-        f.attname for f in _models_of(BEFORE).get_model(APP, "FlowControlEvent")._meta.fields
-    ]
-    with tables_as_of(BEFORE):
-        before = FlowControlEvent.objects.values(*columns).get()
-        files = table_files(CONTROL_TABLE)
-        assert _constraints() == {
-            "foreign_keys": [("rule_engine_flowrun", "id")],
-            "indexes": [["id"], ["run_id"], ["run_id", "created_at"]],
-        }
-
-    assert FlowControlEvent.objects.values(*columns).get() == before
-    assert (before["run_id"], before["action"], before["actor_id"]) == (
-        pk,
-        ControlAction.CANCEL,
-        OPERATOR.id,
-    )
-    assert table_files(CONTROL_TABLE) == files
-    assert _constraints() == {
-        "foreign_keys": [],
-        "indexes": [["id"], ["run_id", "created_at"], ["transaction_id"]],
-    }
-
-
-@pytest.mark.django_db(transaction=True)
-def test_worker_of_the_previous_release_can_still_cancel(cancelled_run):
-    old = _models_of(BEFORE).get_model(APP, "FlowControlEvent")
-
-    old.objects.create(run_id=cancelled_run.pk, action="CANCEL", status_before="WAITING")
-
-    assert FlowControlEvent.objects.filter(run_id=cancelled_run.pk).count() == 2
-    assert old.objects.filter(run__pk=cancelled_run.pk).count() == 2
-
-
-@pytest.mark.django_db(transaction=True)
-def test_going_back_keeps_the_events_of_deleted_runs(cancelled_run):
-    pk = cancelled_run.pk
-    cancelled_run.delete()
-
-    with tables_as_of(BEFORE):
-        old = _models_of(BEFORE).get_model(APP, "FlowControlEvent")
-        assert old.objects.get().run_id == pk
-        with pytest.raises(IntegrityError):
-            old.objects.create(
-                run_id="00000000-0000-0000-0000-000000000000",
-                action="CANCEL",
-                status_before="WAITING",
-            )
-
-    assert FlowControlEvent.objects.get().run_id == pk
-
-
-@pytest.mark.django_db(transaction=True)
-def test_migration_does_not_deadlock_with_a_cancel(cancelled_run):
-    """A cancel locks the run and then writes its event."""
-    other = connection.copy()
-    errors = []
-
-    def migrate():
-        try:
-            migrate_to_latest()
-        except Exception as error:  # noqa: BLE001 - handed to the test
-            errors.append(error)
-        finally:
-            connection.close()
-
-    try:
-        with tables_as_of(BEFORE):
-            migration = threading.Thread(target=migrate)
-            with other.cursor() as cursor:
-                cursor.execute("BEGIN")
-                cursor.execute(
-                    "UPDATE rule_engine_flowrun SET outcome = 'x' WHERE id = %s",
-                    [cancelled_run.pk],
-                )
-                migration.start()
-                wait_for_a_blocked_change(cursor)
-                cursor.execute(
-                    f"INSERT INTO {CONTROL_TABLE} (run_id, action, actor_kind, actor_id, reason,"
-                    " status_before, trace_id, created_at)"
-                    " VALUES (%s, 'CANCEL', '', '', '', 'WAITING', '', now())",
-                    [cancelled_run.pk],
-                )
-                cursor.execute("COMMIT")
-            migration.join(timeout=20)
-    finally:
-        other.close()
-
-    assert errors == []
-    assert FlowControlEvent.objects.filter(run_id=cancelled_run.pk).count() == 2

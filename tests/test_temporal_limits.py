@@ -93,7 +93,7 @@ def test_the_longest_way_through_a_branch_counts():
 
 
 def test_a_very_long_branch_is_still_counted():
-    """``RULE_ENGINE_MAX_STEPS`` can be raised far above what Python can recurse."""
+    """``FLOW_MAX_STEPS`` can be raised far above what Python can recurse."""
     long = {f"s{n}": request(f"s{n + 1}") for n in range(3000)}
 
     found = reasons("each", each=for_each(1, "s0"), **long, s3000=BRANCH_END)

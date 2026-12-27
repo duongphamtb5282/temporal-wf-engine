@@ -2,10 +2,8 @@
 
 import json
 import threading
-from io import StringIO
 
 import pytest
-from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
 from django.test.utils import CaptureQueriesContext
 
@@ -17,13 +15,11 @@ from flow_legacy import runner
 from .fakes import FakeSender, json_response
 from .flows import keyed_flow
 from .hooks import OPERATOR
-from .migrations_helper import table_files, tables_as_of
 from .second_person import publish
 from .test_postgres_concurrency import _in_threads
 
 ORDER = {"order_id": "7"}
 BUSY = "Another run is working on this record."
-BEFORE = "0012_change_history"
 OK, REFUSED = json_response(200, {}), json_response(422, {})
 
 
@@ -309,30 +305,3 @@ def test_flow_without_the_setting_takes_no_lock_and_no_query(make_flow, start, s
     assert [len(queries) for queries in (starting, cancelling, ending)] == [6, 7, 17]
     everything = [*starting, *cancelling, *ending]
     assert [query["sql"] for query in everything if "pg_advisory" in query["sql"]] == []
-
-
-# ----------------------------------------------------------------------------- migrations
-
-
-@pytest.mark.django_db(transaction=True)
-def test_migrations_do_not_rewrite_the_table(make_flow, start):
-    run = start(make_flow(keyed_flow(None)), ORDER)
-    with tables_as_of(BEFORE):
-        before = table_files("rule_engine_flowrun")
-
-    assert table_files("rule_engine_flowrun") == before
-    assert len(before) == 1
-    run.refresh_from_db()
-    assert run.key_state == KeyState.NONE
-
-
-def test_index_is_built_without_blocking_the_flows(db):
-    out = StringIO()
-    call_command("sqlmigrate", "rule_engine", "0014_one_holder_per_key", stdout=out)
-    lines = [line for line in out.getvalue().splitlines() if line and not line.startswith("--")]
-
-    assert lines == [
-        "DROP INDEX CONCURRENTLY IF EXISTS flowrun_key_holder;",
-        "CREATE UNIQUE INDEX CONCURRENTLY flowrun_key_holder ON rule_engine_flowrun "
-        "(flow_id, correlation_key) WHERE key_state = 'HOLDING';",
-    ]

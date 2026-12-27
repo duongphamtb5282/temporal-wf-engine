@@ -463,8 +463,8 @@ def editors(version: FlowVersion) -> list[Principal]:
     every version of the flow that is not published yet count too. An editor with the kind
     ``system`` is code of the host that named nobody.
 
-    Workers of the previous release write an edit only into the change history. That is kept for
-    a limited time, so it is asked in addition to the list."""
+    Code that writes past the engine may leave an edit only in the change history. That is kept
+    for a limited time, so it is asked in addition to the list."""
     flow = version.flow
     counting = flow.versions.filter(Q(pk=version.pk) | Q(status__in=OPEN_VERSION_STATUSES))
     version_ids = list(counting.values_list("pk", flat=True))

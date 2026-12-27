@@ -24,7 +24,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--copies",
             type=FileType(encoding="utf-8"),
-            help="File with what RULE_ENGINE_AUDIT_ANCHOR_STORE got, one JSON object on each "
+            help="File with what FLOW_AUDIT_ANCHOR_STORE got, one JSON object on each "
             "line. Use - for the standard input.",
         )
 

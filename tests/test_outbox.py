@@ -119,7 +119,7 @@ def test_non_retryable_failure_goes_dead_at_once(make_flow, start):
     assert hooks.SENT_MESSAGES == []
 
 
-@override_settings(RULE_ENGINE_OUTBOX_MAX_ATTEMPTS=2)
+@override_settings(FLOW_OUTBOX_MAX_ATTEMPTS=2)
 def test_message_goes_dead_after_the_maximum_attempts(make_flow, start, time_travel):
     flow = make_flow(_flow())
     start(flow, {"order_id": "o-1"})
@@ -279,7 +279,7 @@ def test_outbox_list_does_not_return_another_scope(client, make_flow, start):
     hooks.FAILURES.append(False)
     outbox.deliver_due()
 
-    with override_settings(RULE_ENGINE_SCOPE_RESOLVER="tests.hooks.other_scope"):
+    with override_settings(FLOW_SCOPE_RESOLVER="tests.hooks.other_scope"):
         response = client.get(
             "/flows/outbox/?status=DEAD", headers={"Authorization": "Bearer staff"}
         )
@@ -292,7 +292,7 @@ def test_relay_without_a_publisher_leaves_messages_queued(make_flow, start):
     flow = make_flow(_flow())
     start(flow, {"order_id": "o-1"})
 
-    with override_settings(RULE_ENGINE_MESSAGE_PUBLISHER=None):
+    with override_settings(FLOW_MESSAGE_PUBLISHER=None):
         assert outbox.deliver_due() == 0
 
     assert FlowOutbox.objects.get().status == OutboxStatus.PENDING

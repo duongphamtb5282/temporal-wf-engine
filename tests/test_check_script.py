@@ -78,7 +78,7 @@ def run_check(repo_copy, tmp_path, docker_log):
         inherited = {
             key: value
             for key, value in os.environ.items()
-            if not key.startswith("RULE_ENGINE_") and key != "DJANGO_SETTINGS_MODULE"
+            if not key.startswith("FLOW_") and key != "DJANGO_SETTINGS_MODULE"
         }
         return subprocess.run(
             ["bash", str(repo_copy / "scripts" / "check.sh")],
@@ -161,7 +161,7 @@ def test_does_not_touch_docker_when_the_database_is_reachable(run_check, docker_
 
 def test_real_probe_finds_the_running_database(run_check, docker_log):
     """This session needs the database too, so its own settings are known to work."""
-    settings = {k: v for k, v in os.environ.items() if k.startswith("RULE_ENGINE_TEST_DB_")}
+    settings = {k: v for k, v in os.environ.items() if k.startswith("FLOW_TEST_DB_")}
 
     result = run_check(database="real", **settings)
 
@@ -170,7 +170,7 @@ def test_real_probe_finds_the_running_database(run_check, docker_log):
 
 
 def test_real_probe_reports_why_it_cannot_connect(run_check):
-    result = run_check(database="real", RULE_ENGINE_TEST_DB_PORT="1")
+    result = run_check(database="real", FLOW_TEST_DB_PORT="1")
 
     assert result.returncode == 1
     assert "connection failed" in result.stderr
@@ -199,8 +199,8 @@ def test_fails_when_the_database_does_not_start(run_check):
 @pytest.mark.parametrize(
     ("_case", "env"),
     [
-        ("another_host", {"RULE_ENGINE_TEST_DB_HOST": "database.invalid"}),
-        ("another_port", {"RULE_ENGINE_TEST_DB_PORT": "5440"}),
+        ("another_host", {"FLOW_TEST_DB_HOST": "database.invalid"}),
+        ("another_port", {"FLOW_TEST_DB_PORT": "5440"}),
     ],
 )
 def test_does_not_start_the_bundled_database_for_other_settings(run_check, docker_log, _case, env):

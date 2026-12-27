@@ -59,8 +59,8 @@ every_ending = pytest.mark.parametrize(("answers", "status", "event", "error"), 
 def told(settings):
     """What the host was told: ``(event, run)`` and the spans of whole runs."""
     sent, spans = [], []
-    settings.RULE_ENGINE_EVENT_SINK = lambda name, run_pk: sent.append((name, run_pk))
-    settings.RULE_ENGINE_TRACE_EXPORTER = spans.append
+    settings.FLOW_EVENT_SINK = lambda name, run_pk: sent.append((name, run_pk))
+    settings.FLOW_TRACE_EXPORTER = spans.append
     return sent, spans
 
 
@@ -195,7 +195,7 @@ def test_failing_sink_changes_nothing_else(
         calls.append(run_pk)
         raise RuntimeError("sink is down")
 
-    settings.RULE_ENGINE_EVENT_SINK = sink
+    settings.FLOW_EVENT_SINK = sink
     FakeSender.default = OK
     run = start(make_flow(FLOW))
     settle()
@@ -316,6 +316,6 @@ def test_failing_run_is_locked_before_its_branches(
     order = [
         "run" if "flowrun" in sql else "branches"
         for sql in (query["sql"] for query in queries)
-        if sql.endswith("FOR UPDATE") or sql.startswith('UPDATE "rule_engine_flowbranchrun"')
+        if sql.endswith("FOR UPDATE") or sql.startswith('UPDATE "flow_core_flowbranchrun"')
     ]
     assert order[:2] == ["run", "branches"]

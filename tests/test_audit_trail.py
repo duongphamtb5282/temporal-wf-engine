@@ -149,14 +149,14 @@ def test_refuses_what_it_cannot_read(_case, damage, message):
 def _partition_of(run):
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT tableoid::regclass::text FROM rule_engine_flowaudit WHERE run_id = %s", [run.pk]
+            "SELECT tableoid::regclass::text FROM flow_core_flowaudit WHERE run_id = %s", [run.pk]
         )
         ((name,),) = cursor.fetchall()
     return name
 
 
 def _month_partition(at):
-    return f"rule_engine_flowaudit_{at.astimezone(UTC):%Y_%m}"
+    return f"flow_core_flowaudit_{at.astimezone(UTC):%Y_%m}"
 
 
 def _trail_of(run):
@@ -202,21 +202,21 @@ def test_run_ends_in_a_month_without_partition(make_flow, start, all_clocks):
     run = start(make_flow(SIMPLE))
 
     assert run.status == RunStatus.SUCCEEDED
-    assert _partition_of(run) == "rule_engine_flowaudit_default"
+    assert _partition_of(run) == "flow_core_flowaudit_default"
 
 
 @pytest.mark.django_db(transaction=True)
 def test_run_does_not_end_without_its_trail(connector, make_flow, start, settle, time_travel):
     flow = make_flow(FLOW)
     run = start(flow)
-    refuse = "ALTER TABLE rule_engine_flowaudit ADD CONSTRAINT refuse CHECK (false)"
+    refuse = "ALTER TABLE flow_core_flowaudit ADD CONSTRAINT refuse CHECK (false)"
     with connection.cursor() as cursor:
         cursor.execute(refuse)
         try:
             with pytest.raises(IntegrityError, match="refuse"):
                 settle()
         finally:
-            cursor.execute("ALTER TABLE rule_engine_flowaudit DROP CONSTRAINT refuse")
+            cursor.execute("ALTER TABLE flow_core_flowaudit DROP CONSTRAINT refuse")
 
     run.refresh_from_db()
     assert (run.status, run.finished_at, run.outcome) == (RunStatus.RUNNING, None, "")
@@ -573,7 +573,7 @@ def test_worker_of_the_previous_release_can_still_record_steps(make_flow, start)
     columns += " duration_ms, next_step_key, claimed_by, created_at"
     with connection.cursor() as cursor:
         cursor.execute(
-            f"INSERT INTO rule_engine_flowsteprun ({columns})"
+            f"INSERT INTO flow_core_flowsteprun ({columns})"
             " VALUES (%s, '', 'old', 'FORWARD', 1, 'SUCCEEDED', '', '', 0, '', '', now())",
             [run.pk],
         )
@@ -792,8 +792,6 @@ def test_row_of_the_reference_flow_stays_small(
 
     assert len(_trail_of(run).steps) == 8
     with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT pg_column_size(a.*), octet_length(trail) FROM rule_engine_flowaudit a"
-        )
+        cursor.execute("SELECT pg_column_size(a.*), octet_length(trail) FROM flow_core_flowaudit a")
         size, trail_size = cursor.fetchone()
     assert size <= REFERENCE_BYTES * 1.2, f"{size} bytes, of which {trail_size} for the trail"

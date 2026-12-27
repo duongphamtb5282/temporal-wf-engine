@@ -1,4 +1,4 @@
-"""Settings access. Every setting is read from ``RULE_ENGINE_<NAME>`` in Django settings."""
+"""Settings access. Every setting is read from ``FLOW_<NAME>`` in Django settings."""
 
 import re
 from typing import Any
@@ -90,24 +90,24 @@ DEFAULTS: dict[str, Any] = {
     "PUBLISH_TOPICS": [],
     "ACTION_MODULES": [],
     # Permission a principal needs to author flows and read runs through the JSON API
-    "AUTHOR_PERMISSION": "rule_engine.author",
+    "AUTHOR_PERMISSION": "flow.author",
     # Permission a principal needs to submit a flow without raw steps (see limited_authors.py)
-    "COMPOSE_PERMISSION": "rule_engine.compose",
+    "COMPOSE_PERMISSION": "flow.compose",
     # Permission a principal needs to approve or reject a submission. It is also enough to read
     # a flow with its draft.
-    "APPROVE_PERMISSION": "rule_engine.approve",
+    "APPROVE_PERMISSION": "flow.approve",
     # Only a second person can make a version live. Off, authors publish alone, and the approval
     # record and the change history say so.
     "REQUIRE_APPROVAL": True,
     # Permission a principal needs to cancel a run
-    "OPERATE_PERMISSION": "rule_engine.operate",
+    "OPERATE_PERMISSION": "flow.operate",
     # Permission a principal needs to read the sealed trails and the change history
-    "AUDIT_PERMISSION": "rule_engine.audit",
+    "AUDIT_PERMISSION": "flow.audit",
 }
 
 
 def get(name: str) -> Any:
-    return getattr(settings, f"RULE_ENGINE_{name}", DEFAULTS[name])
+    return getattr(settings, f"FLOW_{name}", DEFAULTS[name])
 
 
 def build_id() -> str:
@@ -118,7 +118,7 @@ def build_id() -> str:
         return UNKNOWN_BUILD
     if not isinstance(value, str) or not _BUILD_ID.fullmatch(value):
         raise ImproperlyConfigured(
-            f"RULE_ENGINE_BUILD_ID must be a text of at most {MAX_BUILD_ID_LENGTH} visible"
+            f"FLOW_BUILD_ID must be a text of at most {MAX_BUILD_ID_LENGTH} visible"
             " ASCII characters."
         )
     return value
@@ -129,24 +129,22 @@ def runtimes() -> dict[str, dict[str, Any]]:
     that cannot be right does not start."""
     value = get("RUNTIMES")
     if not isinstance(value, dict):
-        raise ImproperlyConfigured("RULE_ENGINE_RUNTIMES must be a dict.")
+        raise ImproperlyConfigured("FLOW_RUNTIMES must be a dict.")
     for name, entry in value.items():
         if name == POSTGRES_RUNTIME:
-            raise ImproperlyConfigured(
-                "RULE_ENGINE_RUNTIMES cannot have postgres, which is always there."
-            )
+            raise ImproperlyConfigured("FLOW_RUNTIMES cannot have postgres, which is always there.")
         if (
             not isinstance(name, str)
             or len(name) > MAX_RUNTIME_LENGTH
             or not _REMOTE_RUNTIME.fullmatch(name)
         ):
             raise ImproperlyConfigured(
-                f"RULE_ENGINE_RUNTIMES: {name!r} must be temporal:<cluster>, where the cluster has"
+                f"FLOW_RUNTIMES: {name!r} must be temporal:<cluster>, where the cluster has"
                 f" only a-z, 0-9 and -, with at most {MAX_RUNTIME_LENGTH} characters in all."
             )
         if not isinstance(entry, dict) or not isinstance(entry.get("CLASS"), str):
             raise ImproperlyConfigured(
-                f"RULE_ENGINE_RUNTIMES: {name} needs a CLASS, the dotted path of its class."
+                f"FLOW_RUNTIMES: {name} needs a CLASS, the dotted path of its class."
             )
     return value
 

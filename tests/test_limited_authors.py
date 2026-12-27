@@ -128,7 +128,7 @@ def _refusal(*steps):
     return {
         "error": {
             "code": FlowErrorCode.STEP_NOT_ALLOWED,
-            "message": f"These steps need the permission rule_engine.author: {', '.join(steps)}.",
+            "message": f"These steps need the permission flow.author: {', '.join(steps)}.",
         }
     }
 
@@ -317,17 +317,17 @@ def test_author_submits_the_same_flows(client, flow, step_type, place):
 @pytest.mark.parametrize(
     ("_case", "permissions", "status"),
     [
-        ("author_who_also_composes", {"rule_engine.author", "rule_engine.compose"}, 200),
+        ("author_who_also_composes", {"flow.author", "flow.compose"}, 200),
         ("own_name_for_the_author", {"site.write"}, 200),
         ("own_name_for_the_composer", {"site.compose"}, 403),
     ],
 )
 def test_limit_follows_the_permissions(client, flow, settings, _case, permissions, status):
     if any(name.startswith("site.") for name in permissions):
-        settings.RULE_ENGINE_AUTHOR_PERMISSION = "site.write"
-        settings.RULE_ENGINE_COMPOSE_PERMISSION = "site.compose"
+        settings.FLOW_AUTHOR_PERMISSION = "site.write"
+        settings.FLOW_COMPOSE_PERMISSION = "site.compose"
     someone = Principal(kind="user", id="8", permissions=frozenset(permissions))
-    settings.RULE_ENGINE_AUTHENTICATOR = lambda request: someone
+    settings.FLOW_AUTHENTICATOR = lambda request: someone
     service.create_draft(flow, with_declared_undo(PLACES["main_path"](RAW_STEPS["action"])))
 
     response = _submit(client)

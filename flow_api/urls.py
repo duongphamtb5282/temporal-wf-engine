@@ -2,7 +2,7 @@ from django.urls import path
 
 from . import authoring, views
 
-app_name = "rule_engine"
+app_name = "flow"
 
 urlpatterns = [
     path("catalog/", authoring.catalog, name="catalog"),

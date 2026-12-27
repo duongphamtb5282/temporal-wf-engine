@@ -102,8 +102,8 @@ def test_connector_with_missing_secret_is_rejected(db, scope):
 
 
 def test_sender_refuses_plain_http_and_private_hosts(settings):
-    settings.RULE_ENGINE_ALLOW_INSECURE_HTTP = False
-    settings.RULE_ENGINE_ALLOW_PRIVATE_NETWORKS = False
+    settings.FLOW_ALLOW_INSECURE_HTTP = False
+    settings.FLOW_ALLOW_PRIVATE_NETWORKS = False
 
     with pytest.raises(BlockedDestination):
         RequestsSender().send(SendRequest(method="GET", url="http://example.com/"))
@@ -230,8 +230,8 @@ def test_api_reports_validation_errors(client, make_flow):
     assert [item["field"] for item in response.json()["error"]["errors"]] == ["n"]
 
 
-AUTHOR = frozenset({"rule_engine.author"})
-OPERATE = frozenset({"rule_engine.operate"})
+AUTHOR = frozenset({"flow.author"})
+OPERATE = frozenset({"flow.operate"})
 RUN_ONLY = frozenset({"flows.run"})
 STARTER_ID = "7"
 
@@ -241,8 +241,8 @@ def get_as(client, settings):
     """GET an engine URL as a principal (None is not signed in) of a scope."""
 
     def get(url, principal, scope="acme"):
-        settings.RULE_ENGINE_AUTHENTICATOR = lambda request: principal
-        settings.RULE_ENGINE_SCOPE_RESOLVER = lambda request, principal: scope
+        settings.FLOW_AUTHENTICATOR = lambda request: principal
+        settings.FLOW_SCOPE_RESOLVER = lambda request, principal: scope
         return client.get(url)
 
     return get
@@ -469,7 +469,7 @@ def test_refused_signal_does_not_show_whether_the_run_has_finished(
     client, settings, two_approvals, start, _case, permissions, signal, finished
 ):
     sender = Principal(kind="user", id="2", permissions=permissions)
-    settings.RULE_ENGINE_AUTHENTICATOR = lambda request: sender
+    settings.FLOW_AUTHENTICATOR = lambda request: sender
     run = start(two_approvals)
     if finished:
         FlowRun.objects.filter(pk=run.pk).update(status=RunStatus.SUCCEEDED)

@@ -1,11 +1,6 @@
 """A version keeps the behaviour it was published with (AD-13)."""
 
-import threading
-from io import StringIO
-
 import pytest
-from django.core.management import call_command
-from django.db import connection
 
 from flow_common.errors import ImmutableVersionError
 from flow_core.domain.semantics import versions
@@ -14,17 +9,8 @@ from flow_core.models import FlowRun, FlowVersion, RunStatus, StepKind, VersionS
 
 from . import hooks
 from .fakes import FakeSender, json_response
-from .migrations_helper import (
-    migrate_to_latest,
-    table_files,
-    tables_as_of,
-    wait_for_a_blocked_change,
-)
 from .second_person import publish, publish_draft
 
-BEFORE = "0006_connector_require_auth"
-MIGRATION = "0007_semantics_version"
-TABLES = ("rule_engine_flowrun", "rule_engine_flowversion")
 SIMPLE = {"start": "e", "steps": {"e": {"type": "end", "outcome": "ok"}}}
 
 
@@ -120,9 +106,6 @@ def test_publishing_an_older_version_again_keeps_its_number(make_flow, monkeypat
     flow.refresh_from_db()
     assert flow.active_version_id == old.pk
     assert flow.active_version.semantics_version == 1
-
-
-# ------------------------------------------------------------------------------ migration
 
 
 def _call(next_step, **extra):
@@ -227,91 +210,3 @@ def _ending(run):
         run.error_code,
         list(undone.values_list("step_key", "attempt", "status")),
     )
-
-
-@pytest.mark.django_db(transaction=True)
-def test_open_runs_finish_as_if_there_had_been_no_migration(open_runs, time_travel, monkeypatch):
-    monkeypatch.setattr(versions, "LATEST", 1)
-    create, finish = open_runs
-    without = finish(create(), time_travel)
-    FakeSender.reset()
-
-    runs = create()
-    with tables_as_of(BEFORE):
-        pass
-    migrated = finish(runs, time_travel)
-
-    assert migrated == without
-    assert migrated["undoing"][0] == RunStatus.COMPENSATED
-    assert [row[0] for row in migrated["undoing"][4]] == ["second", "second", "first"]
-    assert {migrated[name][0] for name in ("pending", "waiting", "retrying")} == {"SUCCEEDED"}
-    assert set(FlowVersion.objects.values_list("semantics_version", flat=True)) == {1}
-    assert set(FlowRun.objects.values_list("semantics_version", flat=True)) == {1}
-
-
-@pytest.mark.django_db(transaction=True)
-def test_migration_does_not_rewrite_the_tables(make_flow, start):
-    start(make_flow(SIMPLE))
-    with tables_as_of(BEFORE):
-        before = table_files(*TABLES)
-
-    assert len(before) == len(TABLES)
-    assert table_files(*TABLES) == before
-
-
-def test_migration_only_adds_columns_with_a_constant_default(db):
-    """The default stays in the database: workers of the previous release still insert rows
-    while a rolling deploy runs, and they do not know the column."""
-    out = StringIO()
-    call_command("sqlmigrate", "rule_engine", MIGRATION, stdout=out)
-    lines = [line for line in out.getvalue().splitlines() if line and not line.startswith("--")]
-
-    change = "ADD COLUMN IF NOT EXISTS semantics_version smallint DEFAULT 1 NOT NULL"
-    assert lines == [
-        line
-        for table in ("rule_engine_flowversion", "rule_engine_flowrun")
-        for line in (
-            "SET lock_timeout = '5s';",
-            f"ALTER TABLE {table} {change};",
-            "RESET lock_timeout;",
-        )
-    ]
-
-
-@pytest.mark.django_db(transaction=True)
-def test_migration_does_not_deadlock_with_a_running_flow(make_flow, start):
-    """A flow locks its run and then, through the foreign key, its version."""
-    run = start(make_flow(SIMPLE))
-    other = connection.copy()
-    errors = []
-
-    def migrate():
-        try:
-            migrate_to_latest()
-        except Exception as error:  # noqa: BLE001 - handed to the test
-            errors.append(error)
-        finally:
-            connection.close()
-
-    try:
-        with tables_as_of(BEFORE):
-            migration = threading.Thread(target=migrate)
-            with other.cursor() as cursor:
-                cursor.execute("BEGIN")
-                cursor.execute(
-                    "UPDATE rule_engine_flowrun SET outcome = 'x' WHERE id = %s", [run.pk]
-                )
-                migration.start()
-                wait_for_a_blocked_change(cursor)
-                cursor.execute(
-                    "SELECT 1 FROM rule_engine_flowversion WHERE id = %s FOR KEY SHARE",
-                    [run.version_id],
-                )
-                cursor.execute("COMMIT")
-            migration.join(timeout=20)
-    finally:
-        other.close()
-
-    assert errors == []
-    run.refresh_from_db()
-    assert (run.outcome, run.semantics_version) == ("x", 1)

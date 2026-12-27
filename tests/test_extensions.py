@@ -54,7 +54,7 @@ def test_unlisted_method_is_not_an_action(make_flow):
 def test_join_without_timeout_gets_the_default(
     connector, make_flow, start, settle, time_travel, settings
 ):
-    settings.RULE_ENGINE_DEFAULT_JOIN_TIMEOUT_SECONDS = 60
+    settings.FLOW_DEFAULT_JOIN_TIMEOUT_SECONDS = 60
     definition = _parallel()
     definition["steps"]["b1"] = {"type": "delay", "seconds": 99999, "next": "end_b"}
     flow = make_flow(definition)

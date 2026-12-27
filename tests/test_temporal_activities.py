@@ -210,7 +210,7 @@ def test_scope_is_bound_around_each_call_and_left_after_an_error(run_of, setting
         finally:
             seen.append(("leave", scope))
 
-    settings.RULE_ENGINE_SCOPE_CONTEXT = bound
+    settings.FLOW_SCOPE_CONTEXT = bound
 
     activities.run_action(_step(run))
     _not_owned(lambda: activities.run_action(_step(run, owner="execution-2")))
@@ -354,7 +354,7 @@ def test_resolve_step_marks_a_request_without_answer_uncertain(run_of, connector
 @pytest.mark.parametrize("step", [_write(), MESSAGE, _write(detach=True)])
 def test_revoked_principal_stops_every_forward_effect(run_of, connector, settings, step):
     run = run_of(step)
-    settings.RULE_ENGINE_PRINCIPAL_LOADER = lambda kind, id: None  # noqa: A006
+    settings.FLOW_PRINCIPAL_LOADER = lambda kind, id: None  # noqa: A006
     function = {"action": activities.run_action, "publish": activities.queue_message}
     if step.get("detach"):
         function["action"] = activities.spawn_child
@@ -368,7 +368,7 @@ def test_revoked_principal_stops_every_forward_effect(run_of, connector, setting
 
 def test_revoked_principal_stops_a_request(run_of, connector, settings):
     run = run_of(_charge())
-    settings.RULE_ENGINE_PRINCIPAL_LOADER = lambda kind, id: None  # noqa: A006
+    settings.FLOW_PRINCIPAL_LOADER = lambda kind, id: None  # noqa: A006
 
     result = activities.send_request(_step(run))
 
@@ -378,7 +378,7 @@ def test_revoked_principal_stops_a_request(run_of, connector, settings):
 
 def test_undo_does_not_ask_for_the_principal_and_is_done_once(run_of, settings):
     run = run_of(_write(compensate={"type": "action", "action": "test.unwrite"}))
-    settings.RULE_ENGINE_PRINCIPAL_LOADER = lambda kind, id: None  # noqa: A006
+    settings.FLOW_PRINCIPAL_LOADER = lambda kind, id: None  # noqa: A006
     call = UndoCall(**_step(run).model_dump())
 
     first = activities.run_compensation(call)
@@ -399,7 +399,7 @@ def test_finalize_ends_the_run_once_and_tells_the_host_at_least_once(
     signal = FlowSignal.objects.create(run=run, name="go", dedupe_key="a")
     StepReceipt.objects.create(run=run, step_key="work", state=ReceiptState.DONE)
     events = []
-    settings.RULE_ENGINE_EVENT_SINK = lambda name, pk: events.append((name, pk))
+    settings.FLOW_EVENT_SINK = lambda name, pk: events.append((name, pk))
     at = clock.now()
     call = _finalize(run, consumed_signals=(ConsumedSignal(id=signal.pk, at=at),))
 
@@ -455,7 +455,7 @@ def test_finalize_exports_a_span_for_each_step(
     run = run_of(_write())
     FlowRun.objects.filter(pk=run.pk).update(trace_id="4bf92f3577b34da6a3ce929d0e0e4736")
     spans = []
-    settings.RULE_ENGINE_TRACE_EXPORTER = spans.append
+    settings.FLOW_TRACE_EXPORTER = spans.append
     trail = _trail(
         trails.Step(step="work", status="FAILED", error_code="X", retry_delay_ms=10),
         trails.Step(step="work", status="SUCCEEDED", attempt=2, at_ms=50, duration_ms=7),
@@ -676,7 +676,7 @@ def test_the_run_is_locked_while_its_receipt_or_end_is_written(
     locks = [
         query["sql"]
         for query in queries
-        if "rule_engine_flowrun" in query["sql"] and " FOR " in query["sql"]
+        if "flow_core_flowrun" in query["sql"] and " FOR " in query["sql"]
     ]
     assert locks and mode in locks[0]
 
@@ -690,8 +690,8 @@ def test_finalize_frees_the_key_and_tells_the_host_before_the_spans(
     activities.begin_run(_call(first))
     FlowRun.objects.filter(pk=first.pk).update(trace_id="4bf92f3577b34da6a3ce929d0e0e4736")
     heard = []
-    settings.RULE_ENGINE_EVENT_SINK = lambda name, pk: heard.append(name)
-    settings.RULE_ENGINE_TRACE_EXPORTER = lambda span: heard.append(span["step"] or "run")
+    settings.FLOW_EVENT_SINK = lambda name, pk: heard.append(name)
+    settings.FLOW_TRACE_EXPORTER = lambda span: heard.append(span["step"] or "run")
     assert FlowRun.objects.get(pk=second.pk).status == RunStatus.QUEUED
 
     with django_capture_on_commit_callbacks(execute=True):

@@ -1,7 +1,7 @@
 """Minimal JSON endpoints. Authentication and tenancy come from host-project hooks.
 
-``RULE_ENGINE_AUTHENTICATOR(request) -> Principal | None``
-``RULE_ENGINE_SCOPE_RESOLVER(request, principal) -> str``
+``FLOW_AUTHENTICATOR(request) -> Principal | None``
+``FLOW_SCOPE_RESOLVER(request, principal) -> str``
 """
 
 import json

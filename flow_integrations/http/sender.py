@@ -1,4 +1,4 @@
-"""The outbound HTTP boundary. Swap it via ``RULE_ENGINE_HTTP_SENDER`` (tests use a fake)."""
+"""The outbound HTTP boundary. Swap it via ``FLOW_HTTP_SENDER`` (tests use a fake)."""
 
 import ipaddress
 import socket

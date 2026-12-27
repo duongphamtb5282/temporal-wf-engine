@@ -153,11 +153,11 @@ def _secret(ctx: AuthContext, ref: SecretRef) -> str:
 
 
 def _token_cache_key(ctx: AuthContext) -> str:
-    return f"rule_engine:oauth:{ctx.scope}:{ctx.connector}:{ctx.profile_name}"
+    return f"flow:oauth:{ctx.scope}:{ctx.connector}:{ctx.profile_name}"
 
 
 def invalidate_token(scope: str, connector: str, profile_name: str) -> None:
-    cache.delete(f"rule_engine:oauth:{scope}:{connector}:{profile_name}")
+    cache.delete(f"flow:oauth:{scope}:{connector}:{profile_name}")
 
 
 def _fetch_token(profile: OAuth2Profile, ctx: AuthContext) -> str:

@@ -4,10 +4,8 @@ import json
 import time
 from collections import deque
 from datetime import timedelta
-from io import StringIO
 
 import pytest
-from django.core.management import call_command
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 
@@ -167,7 +165,7 @@ def test_run_is_handed_to_a_worker_only_when_it_has_the_key(
     queue, start, settings, django_capture_on_commit_callbacks
 ):
     handed = []
-    settings.RULE_ENGINE_DISPATCHER = lambda kind, pk: handed.append((kind, pk))
+    settings.FLOW_DISPATCHER = lambda kind, pk: handed.append((kind, pk))
     with django_capture_on_commit_callbacks(execute=True):
         holder, waiting = start(queue, ORDER), start(queue, ORDER)
     assert handed == [("run", str(holder.pk))]
@@ -308,7 +306,7 @@ def test_hundred_runs_wait_and_the_next_is_refused(client, queue, start):
 
 
 def test_limit_counts_only_runs_that_wait_for_the_same_record(queue, start, settings):
-    settings.RULE_ENGINE_MAX_WAITING_RUNS_PER_KEY = 1
+    settings.FLOW_MAX_WAITING_RUNS_PER_KEY = 1
     for order in (ORDER, OTHER_ORDER):
         start(queue, order)
         start(queue, order)
@@ -319,7 +317,7 @@ def test_limit_counts_only_runs_that_wait_for_the_same_record(queue, start, sett
 
 
 def test_waiting_runs_do_not_fill_the_scope(queue, start, settle, settings):
-    settings.RULE_ENGINE_MAX_PENDING_RUNS_PER_SCOPE = 5
+    settings.FLOW_MAX_PENDING_RUNS_PER_SCOPE = 5
     start(queue, ORDER)
     settle()
     for _ in range(5):
@@ -362,7 +360,7 @@ def test_new_start_replaces_the_run_that_waits(
     latest, start, settle, finish, settings, django_capture_on_commit_callbacks
 ):
     told = []
-    settings.RULE_ENGINE_EVENT_SINK = lambda name, pk: told.append((name, pk))
+    settings.FLOW_EVENT_SINK = lambda name, pk: told.append((name, pk))
     first, second = start(latest, ORDER), start(latest, ORDER)
     elsewhere = [start(latest, OTHER_ORDER) for _ in range(2)]
     settle()
@@ -762,7 +760,7 @@ def test_start_is_refused_until_the_key_is_released(left, start, scope):
 
 
 def test_starts_queue_up_behind_a_run_that_needs_attention(left, start, settings):
-    settings.RULE_ENGINE_MAX_WAITING_RUNS_PER_KEY = 2
+    settings.FLOW_MAX_WAITING_RUNS_PER_KEY = 2
     run = left("queue")
 
     waiting = [start(run.flow, ORDER) for _ in range(2)]
@@ -806,7 +804,7 @@ def test_cancel_does_not_release_the_key(left, start, scope):
 def test_only_an_operator_of_the_scope_releases_a_key(
     client, left, start, settings, _case, token, scope_hook, status, code
 ):
-    settings.RULE_ENGINE_SCOPE_RESOLVER = f"tests.hooks.{scope_hook}"
+    settings.FLOW_SCOPE_RESOLVER = f"tests.hooks.{scope_hook}"
     run = left(principal=VIEWER)
     waiting = start(run.flow, ORDER)
 
@@ -836,7 +834,7 @@ def test_next_run_is_handed_to_a_worker_after_the_release_is_saved(
     run = left()
     waiting = start(run.flow, ORDER)
     handed = []
-    settings.RULE_ENGINE_DISPATCHER = lambda kind, pk: handed.append((kind, pk))
+    settings.FLOW_DISPATCHER = lambda kind, pk: handed.append((kind, pk))
 
     with django_capture_on_commit_callbacks(execute=True):
         service.release_key(scope, run.pk, principal=OPERATOR)
@@ -942,18 +940,3 @@ def test_release_locks_the_run_then_the_key_then_changes_the_next_run(left, star
         service.release_key(scope, run.pk, principal=OPERATOR)
 
     assert _lock_order(queries) == ["row of the run", "key", "next run"]
-
-
-# ------------------------------------------------------------------------------- migration
-
-
-def test_index_is_built_without_blocking_the_flows(db):
-    out = StringIO()
-    call_command("sqlmigrate", "rule_engine", "0016_waiting_runs_by_key", stdout=out)
-    lines = [line for line in out.getvalue().splitlines() if line and not line.startswith("--")]
-
-    assert lines == [
-        "DROP INDEX CONCURRENTLY IF EXISTS flowrun_key_waiting;",
-        "CREATE INDEX CONCURRENTLY flowrun_key_waiting ON rule_engine_flowrun "
-        "(flow_id, correlation_key, key_position) WHERE key_state = 'WAITING';",
-    ]

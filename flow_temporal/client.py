@@ -390,7 +390,7 @@ class _Process:
             if self._loop is None:
                 self._loop = asyncio.new_event_loop()
                 threading.Thread(
-                    target=self._loop.run_forever, name="rule-engine-temporal", daemon=True
+                    target=self._loop.run_forever, name="flow-temporal", daemon=True
                 ).start()
             return self._loop
 

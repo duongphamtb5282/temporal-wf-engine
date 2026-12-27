@@ -16,11 +16,11 @@ INSTALLED_APPS = [
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get("RULE_ENGINE_TEST_DB_NAME", "rule_engine"),
-        "USER": os.environ.get("RULE_ENGINE_TEST_DB_USER", "rule_engine"),
-        "PASSWORD": os.environ.get("RULE_ENGINE_TEST_DB_PASSWORD", "rule_engine"),
-        "HOST": os.environ.get("RULE_ENGINE_TEST_DB_HOST", "localhost"),
-        "PORT": os.environ.get("RULE_ENGINE_TEST_DB_PORT", "5433"),
+        "NAME": os.environ.get("FLOW_TEST_DB_NAME", "rule_engine"),
+        "USER": os.environ.get("FLOW_TEST_DB_USER", "rule_engine"),
+        "PASSWORD": os.environ.get("FLOW_TEST_DB_PASSWORD", "rule_engine"),
+        "HOST": os.environ.get("FLOW_TEST_DB_HOST", "localhost"),
+        "PORT": os.environ.get("FLOW_TEST_DB_PORT", "5433"),
     }
 }
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
@@ -47,18 +47,17 @@ TEMPLATES = [
 ]
 
 # A stable key keeps secrets readable across restarts. Unset, each process gets a throwaway key.
-_fernet_key = os.environ.get("RULE_ENGINE_FERNET_KEY")
-RULE_ENGINE_SECRET_KEYS = [_fernet_key] if _fernet_key else [Fernet.generate_key().decode()]
-RULE_ENGINE_ALLOW_INSECURE_HTTP = True
-RULE_ENGINE_ALLOW_PRIVATE_NETWORKS = True
+_fernet_key = os.environ.get("FLOW_FERNET_KEY")
+FLOW_SECRET_KEYS = [_fernet_key] if _fernet_key else [Fernet.generate_key().decode()]
+FLOW_ALLOW_INSECURE_HTTP = True
+FLOW_ALLOW_PRIVATE_NETWORKS = True
 # Default stays the fake sender so pytest never calls the network. Point a local server at
 # flow_integrations.http.sender.RequestsSender to reach Saleor.
-RULE_ENGINE_HTTP_SENDER = os.environ.get("RULE_ENGINE_HTTP_SENDER", "tests.fakes.FakeSender")
+FLOW_HTTP_SENDER = os.environ.get("FLOW_HTTP_SENDER", "tests.fakes.FakeSender")
 _saleor_token = os.environ.get("SALEOR_TOKEN")
-RULE_ENGINE_ENV_SECRETS = {"SALEOR_TOKEN": _saleor_token} if _saleor_token else {}
-RULE_ENGINE_ACTION_MODULES = ["tests.actions"]
-RULE_ENGINE_AUTHENTICATOR = "tests.hooks.authenticator"
-RULE_ENGINE_SCOPE_RESOLVER = "tests.hooks.acme_scope"
-RULE_ENGINE_SCOPE_RESOLVER = "tests.hooks.acme_scope"
-RULE_ENGINE_PUBLISH_TOPICS = ["orders.events"]
-RULE_ENGINE_MESSAGE_PUBLISHER = "tests.hooks.message_publisher"
+FLOW_ENV_SECRETS = {"SALEOR_TOKEN": _saleor_token} if _saleor_token else {}
+FLOW_ACTION_MODULES = ["tests.actions"]
+FLOW_AUTHENTICATOR = "tests.hooks.authenticator"
+FLOW_SCOPE_RESOLVER = "tests.hooks.acme_scope"
+FLOW_PUBLISH_TOPICS = ["orders.events"]
+FLOW_MESSAGE_PUBLISHER = "tests.hooks.message_publisher"

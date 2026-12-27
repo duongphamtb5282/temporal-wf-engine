@@ -17,7 +17,7 @@ class Flow(models.Model):
     enabled = models.BooleanField(default=True)
     run_permission = models.CharField(max_length=100, blank=True, default="")
     # Where new asynchronous runs are executed. See ``runtime``. The defaults for runtimes are in
-    # the database too: workers of the previous release do not know the columns.
+    # the database too, so that a row written by SQL, or by a process that leaves them out, gets the same value.
     runtime = models.CharField(
         max_length=conf.MAX_RUNTIME_LENGTH,
         default=conf.POSTGRES_RUNTIME,
@@ -64,9 +64,9 @@ class FlowVersion(models.Model):
     contract_major = models.PositiveIntegerField(default=1)
     requires_async = models.BooleanField(default=False)
     # See flow_core.domain.semantics.versions. Set when the version is submitted or published.
-    semantics_version = models.SmallIntegerField(default=1)
-    # Of the submission that is open or was published. The defaults are in the database too:
-    # workers of the previous release do not know the columns.
+    semantics_version = models.SmallIntegerField(default=1, db_default=1)
+    # Of the submission that is open or was published. The defaults are in the database too,
+    # so that a row written by SQL, or by a process that leaves them out, gets the same value.
     submitted_by_kind = models.CharField(max_length=20, blank=True, default="", db_default="")
     submitted_by_id = models.CharField(max_length=100, blank=True, default="", db_default="")
     submitted_at = models.DateTimeField(null=True, blank=True)
@@ -112,7 +112,7 @@ class ApprovalBasis(models.TextChoices):
     """Why a version may be live."""
 
     # Only ``APPROVED`` may ever be shown as approved by a person.
-    BEFORE_APPROVAL = "BEFORE_APPROVAL", "Published before approval was required"
+    BEFORE_APPROVAL = "BEFORE_APPROVAL", "Went live without passing the engine"
     APPROVED = "APPROVED", "Approved by a second person"
     APPROVAL_OFF = "APPROVAL_OFF", "Published while approval was off"
 
@@ -121,8 +121,8 @@ class FlowApproval(models.Model):
     """Allows one version, with exactly this hash, to be live. At most one for each version.
 
     ``lifecycle.put_live`` writes it before the version goes live. A trigger on the flows writes
-    one for a version that goes live without: workers of the previous release publish like that.
-    They do not know who approves, so the database has the defaults."""
+    one for a version that goes live without, for example through a SQL statement. Nobody approved
+    such a version, so the database has the defaults."""
 
     version = models.OneToOneField(FlowVersion, on_delete=models.CASCADE, related_name="approval")
     definition_hash = models.CharField(max_length=64)
@@ -229,7 +229,7 @@ class FlowRun(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     flow = models.ForeignKey(Flow, on_delete=models.PROTECT, related_name="runs")
     version = models.ForeignKey(FlowVersion, on_delete=models.PROTECT, related_name="runs")
-    semantics_version = models.SmallIntegerField(default=1)
+    semantics_version = models.SmallIntegerField(default=1, db_default=1)
     scope = models.CharField(max_length=100)
     # Set at the start and never changed (AD-2). The next four are only used by a runtime other
     # than ``postgres``.
@@ -265,7 +265,7 @@ class FlowRun(models.Model):
     idempotency_key = models.CharField(max_length=200, null=True, blank=True)
     input_hash = models.CharField(max_length=64, blank=True, default="")
     correlation_key = models.CharField(max_length=200, blank=True, default="", db_index=True)
-    # The default is in the database for the workers of the previous release.
+    # The default is in the database too, so that a row written by SQL, or by a process that leaves them out, gets the same value.
     key_state = models.CharField(
         max_length=7, choices=KeyState.choices, blank=True, default=KeyState.NONE, db_default=""
     )
@@ -287,7 +287,7 @@ class FlowRun(models.Model):
     )
     cancel_requested = models.BooleanField(default=False)
     # The engine stopped where only a person can go on. Never cleared by the engine. The default
-    # is in the database too: workers of the previous release do not know the column.
+    # is in the database too, so that a row written by SQL gets the same value.
     needs_attention = models.BooleanField(default=False, db_default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
@@ -324,8 +324,8 @@ class FlowRun(models.Model):
                 condition=Q(status__in=DUE_HEARTBEAT_RUN_STATUSES, resume_at__isnull=True),
             ),
             # The same three for the runner of this release, which leaves out what waits for another
-            # runtime. The three above are for workers of the previous release, whose queries
-            # cannot use these. The release after this one can drop them.
+            # runtime. The three above come from the engine this project was copied from. TMP-12
+            # drops all six with the runner.
             models.Index(
                 F("resume_at").asc(nulls_first=True),
                 name="flowrun_postgres_resume",
@@ -462,8 +462,7 @@ class FlowStepRun(models.Model):
     checks = models.TextField(blank=True, default="", db_default="")
     started_at = models.DateTimeField(null=True, blank=True)
     claimed_by = models.CharField(max_length=16, blank=True, default="")
-    # Of a step with an effect: the build that ran it. Empty for any other step, and for one that
-    # a worker of an older release recorded.
+    # Of a step with an effect: the build that ran it. Empty for any other step.
     build_id = models.CharField(
         max_length=conf.MAX_BUILD_ID_LENGTH, blank=True, default="", db_default=""
     )
@@ -509,7 +508,7 @@ class StepReceipt(models.Model):
     attempt = models.PositiveIntegerField(default=1)
     state = models.CharField(max_length=10, choices=ReceiptState.choices)
     saved = models.JSONField(default=dict)
-    # The build that sent the request last. Empty if a worker of an older release did.
+    # The build that sent the request last.
     build_id = models.CharField(
         max_length=conf.MAX_BUILD_ID_LENGTH, blank=True, default="", db_default=""
     )

@@ -35,7 +35,6 @@ from flow_core.models import (
 
 from . import hooks
 from .flows import NOT_UNDONE
-from .migrations_helper import migrate_to, migrate_to_latest
 from .second_person import publish, publish_draft
 from .threads import in_own_connection, wait_until_blocked
 
@@ -279,7 +278,7 @@ def test_unknown_flow_is_not_found(client, db):
     ],
 )
 def test_who_may_submit(client, draft, settings, _case, token, scope_resolver, status):
-    settings.RULE_ENGINE_SCOPE_RESOLVER = f"tests.hooks.{scope_resolver}"
+    settings.FLOW_SCOPE_RESOLVER = f"tests.hooks.{scope_resolver}"
     before = _stored()
 
     response = _call(client, "post", "submit/", token=token)
@@ -337,7 +336,7 @@ def admin(client, db):
 
 def _by_admin(flow, version, admin):
     response = admin.post(
-        f"/admin/rule_engine/flowversion/{version.pk}/change/",
+        f"/admin/flow_core/flowversion/{version.pk}/change/",
         {"definition": json.dumps(OTHER), "layout": "{}", "submitted_by_id": "forged"},
     )
     assert response.status_code == 302
@@ -687,7 +686,7 @@ def test_refused_diff(client, flow, _case, prepare, status, error):
     ],
 )
 def test_who_may_see_the_diff(client, draft, settings, _case, token, scope_resolver, status):
-    settings.RULE_ENGINE_SCOPE_RESOLVER = f"tests.hooks.{scope_resolver}"
+    settings.FLOW_SCOPE_RESOLVER = f"tests.hooks.{scope_resolver}"
 
     response = _call(client, "get", "diff/", token=token)
 
@@ -908,38 +907,10 @@ def test_only_one_of_two_submissions_is_made(scope):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_migration_takes_known_editors_from_the_history_and_back_ends_submissions(scope):
-    flow = service.create_flow(scope, SLUG)
-    service.create_draft(flow, SIMPLE, principal=ANNA)
-    published = publish_draft(flow)
-    service.create_draft(flow, SIMPLE, principal=ANNA)
-    service.save_draft(flow, OTHER, principal=BEN)
-    service.save_draft(flow, SIMPLE, principal=BEN)
-    submitted = lifecycle.submit(flow, principal=CARA)
-
-    try:
-        migrate_to("0020_audit_anchor_indexes")
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT number, status, definition_hash FROM rule_engine_flowversion"
-                " ORDER BY number"
-            )
-            assert cursor.fetchall() == [
-                (1, VersionStatus.PUBLISHED, published.definition_hash),
-                (2, VersionStatus.DRAFT, ""),
-            ]
-    finally:
-        migrate_to_latest()
-
-    assert lifecycle.editors(submitted) == _people(ANNA, BEN)
-    assert FlowDraftEditor.objects.filter(version=published).exists() is False
-
-
-@pytest.mark.django_db(transaction=True)
 def test_worker_of_the_previous_release_can_still_write_a_draft(flow):
     with connection.cursor() as cursor:
         cursor.execute(
-            "INSERT INTO rule_engine_flowversion (flow_id, number, status, definition,"
+            "INSERT INTO flow_core_flowversion (flow_id, number, status, definition,"
             " definition_hash, manifest, layout, contract_major, requires_async,"
             " semantics_version, created_at)"
             " VALUES (%s, 1, 'DRAFT', '{}', '', '{}', '{}', 1, false, 1, now())",

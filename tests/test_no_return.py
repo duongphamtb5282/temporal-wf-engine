@@ -249,7 +249,7 @@ def test_final_action_that_fails_is_followed_by_the_undo(make_flow, start, settl
 
 
 def test_final_message(connector, run_flow, settings):
-    settings.RULE_ENGINE_PUBLISH_TOPICS = ["shipped"]
+    settings.FLOW_PUBLISH_TOPICS = ["shipped"]
     final = {"type": "publish", "topic": "shipped", "no_return": True, "next": "receipt"}
     _answers(receipt=[REFUSED])
 
@@ -354,7 +354,7 @@ def test_steps_kept_in_memory_are_recorded_when_a_cancel_stops_the_call(
 def test_cancel_before_a_final_step_without_a_call_stops_it(
     connector, run_flow, on_send, settings, kind
 ):
-    settings.RULE_ENGINE_PUBLISH_TOPICS = ["shipped"]
+    settings.FLOW_PUBLISH_TOPICS = ["shipped"]
     final = {
         "action": {"type": "action", "action": "test.write"},
         "publish": {"type": "publish", "topic": "shipped"},

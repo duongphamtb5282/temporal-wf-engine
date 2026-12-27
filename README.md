@@ -1,4 +1,4 @@
-# temporal-rule-engine
+# temporal-wf-engine
 
 A reusable Django app that runs configurable flows: typed input, allowlisted actions, REST and
 GraphQL calls with retry, parallel fork/join, waits and signals, and saga-style compensation.
@@ -15,7 +15,7 @@ them collides with a package of the host project.
 | Package | What is in it |
 | --- | --- |
 | `flow_common/` | What every package uses: settings (`conf`), `clock`, errors, principals, hashing, tracing, lifecycle events. It imports no other package of the engine |
-| `flow_core/` | The Django app, with the label `rule_engine`, so tables, migrations and permissions keep their names: `models.py`, `migrations/`, `management/` |
+| `flow_core/` | The Django app (label `flow_core`, tables `flow_core_*`): `models.py`, one initial migration, the `flow_*` commands |
 | `flow_core/domain/` | The meaning of a flow: `schema/` and the pure `semantics/` core |
 | `flow_core/execution/` | Starting, signalling and ending runs: the runtime port, `service`, one attempt of a step, receipts, undo |
 | `flow_core/authoring/` | From draft to live: lifecycle, the review diff, limited authors, usage, `actions.lock` |
@@ -29,7 +29,7 @@ Two import rules are checked by tests: `flow_core/domain/semantics/` imports no 
 clock or I/O, because the Temporal workflow runs it; and `temporalio` is imported only in
 `flow_temporal`. `flow_legacy` is used only by `flow_core/execution/runtime.py` (the `postgres`
 runtime), `flow_core/execution/service.py` (inline runs and cancel), the command
-`rule_engine_process_due` and the default of `RULE_ENGINE_DISPATCHER`; TMP-12 removes those uses
+`flow_process_due` and the default of `FLOW_DISPATCHER`; TMP-12 removes those uses
 with it.
 
 ## Install
@@ -45,22 +45,22 @@ uv venv --python 3.12 && uv pip install -e ".[dev]"
 INSTALLED_APPS += ["flow_core"]
 urlpatterns += [path("flows/", include("flow_api.urls"))]  # optional JSON API
 
-RULE_ENGINE_SECRET_KEYS = [os.environ["RULE_ENGINE_FERNET_KEY"]]  # Fernet keys, newest first
-RULE_ENGINE_ACTION_MODULES = ["myproject.flow_actions"]
-RULE_ENGINE_AUTHENTICATOR = "myproject.flows.authenticate"  # request -> Principal | None
-RULE_ENGINE_SCOPE_RESOLVER = "myproject.flows.scope"  # (request, principal) -> str
+FLOW_SECRET_KEYS = [os.environ["FLOW_FERNET_KEY"]]  # Fernet keys, newest first
+FLOW_ACTION_MODULES = ["myproject.flow_actions"]
+FLOW_AUTHENTICATOR = "myproject.flows.authenticate"  # request -> Principal | None
+FLOW_SCOPE_RESOLVER = "myproject.flows.scope"  # (request, principal) -> str
 ```
 
 Run `python manage.py migrate`. Then wake due work every few seconds, either with
-`python manage.py rule_engine_process_due` or with Celery (`RULE_ENGINE_DISPATCHER =
-"flow_legacy.celery_support.celery_dispatcher"` and beat-schedule `rule_engine.sweep`). Also run
-`python manage.py rule_engine_audit_partitions` every day and
-`python manage.py rule_engine_audit_anchor` every hour; see "Audit partitions" and "Showing that the
+`python manage.py flow_process_due` or with Celery (`FLOW_DISPATCHER =
+"flow_legacy.celery_support.celery_dispatcher"` and beat-schedule `flow.sweep`). Also run
+`python manage.py flow_audit_partitions` every day and
+`python manage.py flow_audit_anchor` every hour; see "Audit partitions" and "Showing that the
 audit is unchanged".
 
 ## Settings
 
-All are `RULE_ENGINE_<NAME>`. Defaults are in `flow_common/conf.py`.
+All are `FLOW_<NAME>`. Defaults are in `flow_common/conf.py`.
 
 | Group | Names |
 |---|---|
@@ -79,22 +79,22 @@ Two separate things need credentials: the caller of the flow API, and each outbo
 
 ### Who may call the flow API
 
-`RULE_ENGINE_AUTHENTICATOR` is a dotted path to `(request) -> Principal | None`. `None` is unauthenticated and the JSON API returns 401. Permissions are opaque strings on `Principal`; the engine checks them, it does not invent them.
+`FLOW_AUTHENTICATOR` is a dotted path to `(request) -> Principal | None`. `None` is unauthenticated and the JSON API returns 401. Permissions are opaque strings on `Principal`; the engine checks them, it does not invent them.
 
 | Permission | What it allows |
 |---|---|
-| `rule_engine.author` | Catalog, validate, save a draft, submit it, see what it changes, publish if approval is off, list runs, read any run in the scope with its steps and trace, list dead outbox rows, requeue |
-| `rule_engine.compose` | Submit a draft that has no raw steps (see "Submitting a draft"), and see what a draft changes |
+| `flow.author` | Catalog, validate, save a draft, submit it, see what it changes, publish if approval is off, list runs, read any run in the scope with its steps and trace, list dead outbox rows, requeue |
+| `flow.compose` | Submit a draft that has no raw steps (see "Submitting a draft"), and see what a draft changes |
 | `flows.run` | Start a run, read the runs you started |
-| `rule_engine.operate` | Read any run in the scope by its id (not lists, steps or traces), cancel a run, release the key of a run, disable or enable a flow, restore an earlier version |
-| `rule_engine.approve` | Read a flow with its draft and see what the draft changes; approve or reject a submission that someone else wrote and submitted |
-| `rule_engine.audit` | Read the sealed trail of any finished run in the scope and the change history of its flows, and nothing else |
+| `flow.operate` | Read any run in the scope by its id (not lists, steps or traces), cancel a run, release the key of a run, disable or enable a flow, restore an earlier version |
+| `flow.approve` | Read a flow with its draft and see what the draft changes; approve or reject a submission that someone else wrote and submitted |
+| `flow.audit` | Read the sealed trail of any finished run in the scope and the change history of its flows, and nothing else |
 
 Sending a signal needs the `send_permission` of the step that waits for it. A step without one accepts the signal from everyone in the scope. A permitted sender who may not read the run still learns one thing about it: a signal that comes too late is refused with "The run has finished."
 
 An idempotency key belongs to a flow. Repeating a start with the same key and input returns the first run only to a caller who may read it; anyone else gets 409 `IDEMPOTENCY_CONFLICT` and no run data.
 
-The engine recognises the caller who started a run by the principal's `kind` and `id`, so give every principal a non-empty `id`. Setting `RULE_ENGINE_AUTHOR_PERMISSION` or `RULE_ENGINE_OPERATE_PERMISSION` to an empty value turns that check off, which lets everyone in the scope read every run. An empty operate setting also lets them cancel runs, and disable, enable and restore flows. An empty author setting also lets everyone submit every step, and an empty `RULE_ENGINE_COMPOSE_PERMISSION` lets everyone in the scope submit drafts without raw steps and see what every draft changes. An empty `RULE_ENGINE_APPROVE_PERMISSION` lets them read every flow, and approve or reject what others submitted. An empty `RULE_ENGINE_AUDIT_PERMISSION` lets them read every trail.
+The engine recognises the caller who started a run by the principal's `kind` and `id`, so give every principal a non-empty `id`. Setting `FLOW_AUTHOR_PERMISSION` or `FLOW_OPERATE_PERMISSION` to an empty value turns that check off, which lets everyone in the scope read every run. An empty operate setting also lets them cancel runs, and disable, enable and restore flows. An empty author setting also lets everyone submit every step, and an empty `FLOW_COMPOSE_PERMISSION` lets everyone in the scope submit drafts without raw steps and see what every draft changes. An empty `FLOW_APPROVE_PERMISSION` lets them read every flow, and approve or reject what others submitted. An empty `FLOW_AUDIT_PERMISSION` lets them read every trail.
 
 ```python
 from flow_common.principal import Principal
@@ -102,7 +102,7 @@ from flow_common.principal import Principal
 STAFF = Principal(
     kind="user",
     id="1",
-    permissions=frozenset({"flows.run", "flows.signal", "rule_engine.author"}),
+    permissions=frozenset({"flows.run", "flows.signal", "flow.author"}),
 )
 
 def authenticate(request):
@@ -112,8 +112,8 @@ def authenticate(request):
 ```
 
 ```python
-RULE_ENGINE_AUTHENTICATOR = "myproject.flows.authenticate"
-RULE_ENGINE_SCOPE_RESOLVER = "myproject.flows.scope"  # (request, principal) -> str
+FLOW_AUTHENTICATOR = "myproject.flows.authenticate"
+FLOW_SCOPE_RESOLVER = "myproject.flows.scope"  # (request, principal) -> str
 ```
 
 The scope string is the tenant key. Connectors, secrets, and flows are stored under it. A connector created in another scope is invisible (`connector not found`).
@@ -131,7 +131,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 ```
 
 ```python
-RULE_ENGINE_SECRET_KEYS = [os.environ["RULE_ENGINE_FERNET_KEY"]]  # newest first
+FLOW_SECRET_KEYS = [os.environ["FLOW_FERNET_KEY"]]  # newest first
 ```
 
 ```python
@@ -150,7 +150,7 @@ service.save_connector(
 )
 ```
 
-`token_ref` is the secret name, not the token. Built-in profile types are `bearer` (`token_ref`), `basic` (`username`, `password_ref`), `api_key_header` (`header`, `value_ref`), `oauth2_client_credentials` (`token_url`, `client_id`, `client_secret_ref`), `hmac` (`secret_ref`), and `none`. A ref may be `{"provider": "env", "name": "SALEOR_TOKEN"}` instead of a database secret; the value then comes from `RULE_ENGINE_ENV_SECRETS`. Step headers cannot set `Authorization`, `X-Api-Key`, or `traceparent`.
+`token_ref` is the secret name, not the token. Built-in profile types are `bearer` (`token_ref`), `basic` (`username`, `password_ref`), `api_key_header` (`header`, `value_ref`), `oauth2_client_credentials` (`token_url`, `client_id`, `client_secret_ref`), `hmac` (`secret_ref`), and `none`. A ref may be `{"provider": "env", "name": "SALEOR_TOKEN"}` instead of a database secret; the value then comes from `FLOW_ENV_SECRETS`. Step headers cannot set `Authorization`, `X-Api-Key`, or `traceparent`.
 
 In the designer, the Call API block's Auth select lists that connector's profile names. Leave it on `default`. There is no token field on the block.
 
@@ -244,8 +244,8 @@ then what can be repeated until it works.
 
 ### Audit partitions
 
-`python manage.py rule_engine_audit_partitions` creates the partitions of this month and the next
-three, and lists the months past `RULE_ENGINE_AUDIT_RETENTION_MONTHS` (13). Run it every day. A
+`python manage.py flow_audit_partitions` creates the partitions of this month and the next
+three, and lists the months past `FLOW_AUDIT_RETENTION_MONTHS` (13). Run it every day. A
 second copy at the same time does no harm. If it was not run in time, runs still end and their trails
 wait in the default partition; the command then creates the missing months and moves the trails there.
 
@@ -271,7 +271,7 @@ owns the table.
 
 ### Showing that the audit is unchanged
 
-`python manage.py rule_engine_audit_anchor` makes one anchor each hour. It covers every row that was
+`python manage.py flow_audit_anchor` makes one anchor each hour. It covers every row that was
 saved in the sealed trail (`FlowAudit`), the change history (`FlowChangeEvent`) and the operator
 actions (`FlowControlEvent`) since the anchor before: how many there are, a hash of them, and the
 root of the anchor before. An hour without rows gets one too. If an hour was missed, the next anchor
@@ -282,7 +282,7 @@ Each anchor goes to your hook, which must store it where nobody can change it, s
 an object lock. **Without those copies, whoever can change the rows can also replace the anchors.**
 
 ```python
-RULE_ENGINE_AUDIT_ANCHOR_STORE = "myproject.flows.store_anchor"
+FLOW_AUDIT_ANCHOR_STORE = "myproject.flows.store_anchor"
 
 def store_anchor(anchor: dict) -> None:  # raise if it was not stored, and use a timeout
     place = {"Bucket": "audit", "Key": f"anchors/{anchor['number']:010}.json"}
@@ -303,7 +303,7 @@ stores it as a new version. If your store does that, give all versions to `--cop
 fails, the command exits with 1 and the next run passes on what was missed. The command names only the
 class of the error, so let the hook log the rest. Raise an alert when no anchor arrives for 2 hours.
 
-`python manage.py rule_engine_audit_verify --copies anchors.jsonl` compares the rows with the
+`python manage.py flow_audit_verify --copies anchors.jsonl` compares the rows with the
 anchors, and the anchors with each other and with the copies (one JSON object on each line; `-`
 reads the standard input). The newest copy alone vouches for everything before it: the anchors are
 always followed up to there, also with `--until`. The command only reads. It exits with 1 and names each problem:
@@ -311,7 +311,7 @@ always followed up to there, also with `--until`. The command only reads. It exi
 - Rows that were changed, deleted or added: the record, the month and the hour of the anchor. An
   anchor has no hash for each row, so it cannot say which one.
 - A row with an old time that was saved later: its id. The time of a row must not be before the
-  transaction that saved it began. `RULE_ENGINE_AUDIT_CLOCK_SKEW_SECONDS` (300) is how far the clock
+  transaction that saved it began. `FLOW_AUDIT_CLOCK_SKEW_SECONDS` (300) is how far the clock
   of a process may be behind that of the database. Rows that no anchor covers yet are checked too.
 - A row that does not say when its transaction began, or belongs to a transaction that the database
   has not begun yet. Only somebody who switched off the trigger can save one.
@@ -319,7 +319,7 @@ always followed up to there, also with `--until`. The command only reads. It exi
 
 Rows of a month that was dropped past the retention are not missed. If you make the retention longer
 afterwards, they are: use `--since` for what is left. What was changed before its first anchor cannot
-be found. Rows from before the upgrade belong to the first anchor.
+be found. Rows written before the first anchor belong to it.
 
 What it costs: both commands read rows through an index on `transaction_id` (about 22 bytes a row)
 and keep only 2,000 in memory. Hashing took about 50 microseconds of processor time a row on a
@@ -329,7 +329,7 @@ with `--since`, and everything now and then. `--since` and `--until` are days in
 anchors by the hour in which they were made. A transaction in the same Postgres server that stays
 open for a long time makes the hourly command read more of the index, but nothing is held up.
 
-The first anchor covers all rows from before the upgrade, so it takes as long as checking them: some 45
+The first anchor covers every row written before it, so it takes as long as checking them: some 45
 minutes for each month of that size. Make it by hand at a quiet time, before you schedule the command:
 until it is done, other runs give up after 30 seconds, and Postgres cannot clean up the rows that are
 deleted meanwhile. Checking everything reads those rows again each time; `--since` leaves them out.
@@ -341,9 +341,9 @@ it. A physical copy and `pg_upgrade` keep the counter.
 
 #### Database rights
 
-Use two roles. The owner of the tables runs `migrate`, `rule_engine_audit_partitions`, which creates
-and drops the partitions, and `rule_engine_audit_anchor`. The web processes and workers use another
-role, here `rule_engine_app`. It must not be a superuser, own the tables, or be a member of the owner.
+Use two roles. The owner of the tables runs `migrate`, `flow_audit_partitions`, which creates
+and drops the partitions, and `flow_audit_anchor`. The web processes and workers use another
+role, here `flow_app`. It must not be a superuser, own the tables, or be a member of the owner.
 It needs its usual rights on the other tables. Then run this as the owner, once after each `migrate`:
 
 ```sql
@@ -353,18 +353,18 @@ DECLARE
     audit_table regclass;
 BEGIN
     FOR audit_table IN
-        SELECT unnest(ARRAY['rule_engine_flowaudit', 'rule_engine_flowchangeevent',
-                            'rule_engine_flowcontrolevent', 'rule_engine_auditanchor']::regclass[])
+        SELECT unnest(ARRAY['flow_core_flowaudit', 'flow_core_flowchangeevent',
+                            'flow_core_flowcontrolevent', 'flow_core_auditanchor']::regclass[])
         UNION ALL
         SELECT inhrelid::regclass FROM pg_inherits
-        WHERE inhparent = 'rule_engine_flowaudit'::regclass
+        WHERE inhparent = 'flow_core_flowaudit'::regclass
     LOOP
-        EXECUTE format('REVOKE ALL ON %s FROM PUBLIC, rule_engine_app', audit_table);
+        EXECUTE format('REVOKE ALL ON %s FROM PUBLIC, flow_app', audit_table);
     END LOOP;
 END $$;
-GRANT SELECT, INSERT ON rule_engine_flowaudit, rule_engine_flowchangeevent,
-    rule_engine_flowcontrolevent TO rule_engine_app;
-GRANT SELECT ON rule_engine_auditanchor TO rule_engine_app;
+GRANT SELECT, INSERT ON flow_core_flowaudit, flow_core_flowchangeevent,
+    flow_core_flowcontrolevent TO flow_app;
+GRANT SELECT ON flow_core_auditanchor TO flow_app;
 ```
 
 The application needs no rights on the partitions themselves. Partitions that the command creates
@@ -391,8 +391,8 @@ The setting counts for runs that start after it was published. Other flows and d
 still work on the same record, so an action that changes it should also compare its version.
 
 A run that waits its turn has the status `QUEUED` and `key_state` `WAITING`. No worker gets it, it
-does not count towards `RULE_ENGINE_MAX_PENDING_RUNS_PER_SCOPE`, and its time limit begins when the
-run before it has ended. At most 100 wait for one record (`RULE_ENGINE_MAX_WAITING_RUNS_PER_KEY`);
+does not count towards `FLOW_MAX_PENDING_RUNS_PER_SCOPE`, and its time limit begins when the
+run before it has ended. At most 100 wait for one record (`FLOW_MAX_WAITING_RUNS_PER_KEY`);
 one more is refused with 409 `KEY_QUEUE_FULL`. Cancelling such a run ends it at once, and a signal
 to it is kept until it runs. A flow with `queue` or `latest` cannot run synchronously. Code
 that starts several runs of such flows in one transaction must start them in the order of their
@@ -401,7 +401,7 @@ records, or Postgres may stop one of two such transactions as a deadlock.
 A run that ends with `needs_attention` keeps its record, because the record may be half done. Until
 it is released, later starts are refused or wait as if the run still worked. Look at the record, put
 it right, and then call `POST runs/<id>/release-key/` with an optional `reason`. It needs
-`rule_engine.operate`, writes one `FlowControlEvent` with the action `RELEASE`, and starts the next
+`flow.operate`, writes one `FlowControlEvent` with the action `RELEASE`, and starts the next
 run. `needs_attention` stays set, and the sealed trail does not show the release, because it was
 written when the run ended. Releasing again answers 200 and changes nothing. A run that has not
 finished is refused with 409 `KEY_NOT_RELEASABLE`; cancel it instead. Deleting such a run also frees
@@ -412,7 +412,7 @@ the record, but leaves no event.
 `postgres`, the runner of this package, is always there. Other runtimes are named by cluster:
 
 ```python
-RULE_ENGINE_RUNTIMES = {"temporal:eu-1": {"CLASS": "myproject.runtimes.Runtime", "NAMESPACE": "flows"}}
+FLOW_RUNTIMES = {"temporal:eu-1": {"CLASS": "myproject.runtimes.Runtime", "NAMESPACE": "flows"}}
 ```
 
 Each process calls the class once, when it first needs it, with the name and a dict of the other
@@ -430,7 +430,7 @@ A version is checked again when it goes live. The change is in the change histor
   `runtime_ack_at` (for a cancel `cancel_ack_at`), so that it can be told again.
 - A signal to a run that waits for its record is kept back until the run has started.
 
-`RULE_ENGINE_ADMISSION` takes the place of `RULE_ENGINE_MAX_PENDING_RUNS_PER_SCOPE`. It is a
+`FLOW_ADMISSION` takes the place of `FLOW_MAX_PENDING_RUNS_PER_SCOPE`. It is a
 `callable(scope)` that returns `None` to let an asynchronous start in, or the seconds after which to
 try again. The caller then gets 429 with `Retry-After`.
 
@@ -442,20 +442,20 @@ submitted it and when. An invalid draft is refused with 400 `INVALID_DEFINITION`
 second submission with 409 `ALREADY_SUBMITTED`. Any edit, also of the layout only, makes it a draft
 again. Saving exactly what `GET flows/<slug>/` returns changes nothing; it has all defaults written out.
 
-Someone with `rule_engine.compose` but not `rule_engine.author` may submit only `decision`, `compute`,
+Someone with `flow.compose` but not `flow.author` may submit only `decision`, `compute`,
 `delay`, `parallel`, `for_each`, `end`, and the `branch_end` that every branch needs. A draft with any
 other step, whoever wrote it, is refused with 403 `STEP_NOT_ALLOWED`. The message names those steps,
 and the draft stays as it was. A step type that a later release adds is refused too, until it is
 listed in `flow_core/authoring/limited_authors.py`. `lifecycle.submit` applies the same limit to every
 principal without the author permission, so code that submits other steps must pass a principal that
-has it. Saving a draft over the JSON API still needs `rule_engine.author`.
+has it. Saving a draft over the JSON API still needs `flow.author`.
 
 Everyone who edits a version is remembered in `FlowDraftEditor`, because an editor must not approve
 their own work. Nothing removes them: not a later edit by someone else, not a cancelled submission.
 A definition can also be copied from one draft to another, so `lifecycle.editors(version)` includes the
 editors of all unpublished versions of the flow. **An old draft that nobody finishes keeps everyone who
-edited it from approving anything in that flow until it is published.** Workers of the previous release
-write an edit only into the change history, so the engine asks that too.
+edited it from approving anything in that flow until it is published.** The engine also takes the editors
+that the change history names.
 
 An edit without a `principal` is remembered as the kind `system`. Nobody can tell which person caused it,
 so nobody can approve that version, nor any other of the flow while it is unpublished. Pass a
@@ -467,7 +467,7 @@ or that a definition was copied from another flow.
 
 ### Approving a submission
 
-A version goes live when a second person approves it. That person needs `rule_engine.approve` and no
+A version goes live when a second person approves it. That person needs `flow.approve` and no
 other permission, and neither submitted the version nor edited it. A principal is its `kind` and `id`
 together, so give one person the same two wherever they sign in.
 
@@ -489,14 +489,14 @@ A refusal changes nothing. In Python use `lifecycle.approve` and `lifecycle.reje
 rules. Each scope needs at least two people who can approve, or work stops when one is away.
 
 `publish/` and `publish_version` refuse a draft and a submission with 409 `APPROVAL_REQUIRED`. With
-`RULE_ENGINE_REQUIRE_APPROVAL = False` they publish at once, without a second person, and the approval
+`FLOW_REQUIRE_APPROVAL = False` they publish at once, without a second person, and the approval
 record and the change history say that approval was off. If somebody edits the version in the moment
 before, it is refused with 409 `VERSION_CHANGED`. With either setting `publish_version` can make a version
 live again that was live before, if its approval counts as described in the next section.
 
 ### Disabling, enabling and restoring a flow
 
-One person with `rule_engine.operate` can do this without a second one. Each needs a `reason`, and
+One person with `flow.operate` can do this without a second one. Each needs a `reason`, and
 writes one event with it and with who did it to the change history. Without a reason, or with one
 that is not a text, the answer is 400. Up to 500 characters of it are kept.
 
@@ -535,25 +535,22 @@ not kept.
 
 Every version that is or was live has one `FlowApproval`: the hash it was published with, and why it
 may be live: `APPROVED`, with the kind and id of who approved and when, `APPROVAL_OFF`, or
-`BEFORE_APPROVAL`. The last one means that it was published before approval was required, and nobody
-approved it. `migrate` writes this record for all existing versions, in batches of
-1000, and changes nothing else. It can be stopped and run again. From then on a database trigger writes
-it for a version that goes live without a record, as a worker of the previous release or a SQL statement
-makes it.
+`BEFORE_APPROVAL`. The last one means that it went live without passing the engine, for example through
+a SQL statement, and nobody approved it. The engine writes the record right before a version goes live. A database trigger writes a
+`BEFORE_APPROVAL` record for a version that goes live without one, for example through a SQL statement
+that sets the active version.
 
-A version without a hash cannot get a record. If it is live, `migrate` stops and names it. The previous
-release goes on running meanwhile: publish the definition again as a new version there, then run
-`migrate` again. An archived version without a hash is left out. To check at any time that every live
-version has a record for its hash:
+A version without a hash cannot get a record. To check at any time that every live version has a
+record for its hash:
 
 ```sh
-python manage.py rule_engine_check_approvals   # names those without one, and exits with 1
+python manage.py flow_check_approvals   # names those without one, and exits with 1
 ```
 
 ### Seeing what a draft changes
 
 `GET flows/<slug>/diff/` compares the newest draft or submission with the live version. It needs
-`rule_engine.compose`, `rule_engine.author` or `rule_engine.approve`. The answer has a summary of both
+`flow.compose`, `flow.author` or `flow.approve`. The answer has a summary of both
 versions (`live` is null for the first version, and then everything is added) and `changes`. Each
 change has a `path`, the values `before` and `after`, a `change` (`ADDED`, `REMOVED`, `CHANGED`,
 `REORDERED`) and an `area`:
@@ -584,8 +581,8 @@ meaning may change an action in place.
 Commit a list of your actions, and check it in CI:
 
 ```sh
-python manage.py rule_engine_actions_lock           # writes actions.lock; or give another path
-python manage.py rule_engine_actions_lock --check   # fails if the code does not match the file
+python manage.py flow_actions_lock           # writes actions.lock; or give another path
+python manage.py flow_actions_lock --check   # fails if the code does not match the file
 ```
 
 The file has a hash of the input model, the output model and the source of each action. If only
@@ -615,27 +612,35 @@ Keep an old action until nothing needs it. This lists the active versions and th
 do, also if they use it only in `compensate`:
 
 ```sh
-python manage.py rule_engine_action_usage pricing.quote
+python manage.py flow_action_usage pricing.quote
 ```
 
-### Moved modules
+### Renamed and moved
 
-The packages `rule_engine` and `rule_engine_temporal` are gone; see Layout. Change these in the host
-project:
+Nothing of the rule engine that this project was copied from is left in its names (ADR 0058).
+No installation existed, so there is no data migration: a new database starts from one initial
+migration. A database made with the old migrations cannot be upgraded; create a new one.
 
-- `INSTALLED_APPS`: `"rule_engine"` is now `"flow_core"`. Its label is still `rule_engine`, so no
-  migration runs and nothing in the database changes.
-- `include("rule_engine.urls")` is now `include("flow_api.urls")`.
-- Settings that name a class or function: `rule_engine.http.sender.RequestsSender` is
-  `flow_integrations.http.sender.RequestsSender`, `rule_engine.views.*` is `flow_api.views.*`,
-  `rule_engine.dispatch.*` is `flow_legacy.dispatch.*`, `rule_engine.celery_support.*` is
-  `flow_legacy.celery_support.*`, and `rule_engine_temporal.client.TemporalRuntime` is
-  `flow_temporal.client.TemporalRuntime`.
-- Imports: every module moved, as the table below shows. Package `__init__` files export nothing,
-  so import the module itself: `read_trail` is in `flow_core.audit.seal`, not `flow_core.audit`.
-  `rule_engine.conditions`, `rule_engine.expressions` and `rule_engine.paths` are gone; use
-  `flow_core.domain.semantics.*`. Management commands and migrations moved with `flow_core` and keep
-  their names.
+| Before | Now |
+| --- | --- |
+| Packages `rule_engine`, `rule_engine_temporal` | `flow_common`, `flow_core`, `flow_integrations`, `flow_api`, `flow_temporal`, `flow_legacy` (see Layout) |
+| `INSTALLED_APPS += ["rule_engine"]`, label `rule_engine` | `INSTALLED_APPS += ["flow_core"]`, label `flow_core` |
+| Tables, triggers and functions `rule_engine_*` | `flow_core_*` |
+| 29 migrations | `flow_core/migrations/0001_initial.py` |
+| Settings `RULE_ENGINE_*`, `RULE_ENGINE_TEMPORAL_*` | `FLOW_*`, `FLOW_TEMPORAL_*` |
+| Commands `rule_engine_*` | `flow_*`, for example `flow_actions_lock` |
+| Permissions `rule_engine.author`, `.compose`, `.approve`, `.operate`, `.audit` | `flow.author`, `flow.compose`, `flow.approve`, `flow.operate`, `flow.audit` |
+| URL namespace `rule_engine`, `include("rule_engine.urls")` | `flow`, `include("flow_api.urls")` |
+| Celery task names `rule_engine.*` | `flow.*` |
+| Distribution `temporal-rule-engine` | `temporal-wf-engine` |
+
+The schema is the same as the old migrations left it, column defaults included. Only the names
+that Postgres and Django generate for foreign keys and for indexes on audit partitions differ, and
+columns that were added later now stand in their table's order.
+
+Modules, before and now. Package `__init__` files export nothing, so import the module itself:
+`read_trail` is in `flow_core.audit.seal`. `rule_engine.conditions`, `rule_engine.expressions` and
+`rule_engine.paths` are gone; use `flow_core.domain.semantics.*`.
 
 | Before | Now |
 | --- | --- |
@@ -704,58 +709,34 @@ project:
 | `rule_engine_temporal.limits` | `flow_temporal.limits` |
 | `rule_engine_temporal.messages` | `flow_temporal.messages` |
 
-Setting names (`RULE_ENGINE_*`), permission names, command names, Celery task names, tables and
-migrations did not change.
-
-### Upgrading
-
-To a release that requires approval, on the first day:
-
-- Flows that are live stay live, and versions from before can go live again. Nothing has to be approved again.
-  Only what was published with `REQUIRE_APPROVAL` off cannot go live again once it is on.
-- `publish/` answers 409 `APPROVAL_REQUIRED`, and `publish_version` raises `ApprovalRequired`. Change
-  the callers to `submit/` and `approve/`, also scripts that install flows.
-- Give `rule_engine.approve` to at least two people in each scope. They may be authors too, but
-  nobody can approve what they wrote or submitted. Authors keep `rule_engine.author`, and need nothing new.
-- Pass a principal with an id wherever your code edits a flow. Look for unfinished drafts that were
-  edited without one: nobody can approve in those flows. The change history lists them as `EDIT` by
-  the kind `system`.
-- If you are not ready, set `RULE_ENGINE_REQUIRE_APPROVAL = False` before you deploy. Then everything
-  works as before, and the records say that approval was off.
-- Until the last process of the previous release has stopped, authors can still publish alone through
-  it. Such a version is marked `BEFORE_APPROVAL`.
+### Rolling deploys
 
 Runs keep the behaviour of the version they were started from. A release can add behaviour that
 only newly published versions get (`flow_core/domain/semantics/versions.py` lists what). Workers of the
-previous release do not know it, so submit and publish nothing until every web process and worker
+older release do not know it, so submit and publish nothing until every web process and worker
 runs the new release. Flows that are already published keep running throughout. Once something was
-published on the new release, do not go back to the previous one: it would run that flow with the
+published on the new release, do not go back to the older one: it would run that flow with the
 old behaviour, without an error.
-
-Workers of the previous release also know nothing of runtimes, and would execute a run that belongs
-to another one. So give no flow a runtime other than `postgres` until every process runs the new
-release. Before you go back to the previous release, set all flows to `postgres` and wait until no
-open run has another runtime.
 
 ## Temporal runtime
 
 `flow_temporal` runs flows on a Temporal cluster. It is optional: install it with
-`pip install "temporal-rule-engine[temporal]"`. Without it, the engine never needs the SDK. This release
+`pip install "temporal-wf-engine[temporal]"`. Without it, the engine never needs the SDK. This release
 has the connection, the encryption, the limits and the nine activities
 (`flow_temporal/activities.py`); workflow and worker follow.
 
 ```python
-RULE_ENGINE_TEMPORAL_CODEC_KEYS = [os.environ["FLOW_CODEC_KEY"]]  # the first encrypts
-RULE_ENGINE_TEMPORAL_TLS = {"CERT": "/tls/tls.crt", "KEY": "/tls/tls.key", "CA": "/tls/ca.crt"}
+FLOW_TEMPORAL_CODEC_KEYS = [os.environ["FLOW_CODEC_KEY"]]  # the first encrypts
+FLOW_TEMPORAL_TLS = {"CERT": "/tls/tls.crt", "KEY": "/tls/tls.key", "CA": "/tls/ca.crt"}
 ```
 
 A runtime is `flow_temporal.client.TemporalRuntime(name, options)` with the options `ADDRESS`
 (`host:port`) and `NAMESPACE`, both required. `TLS` and `TASK_QUEUE_PREFIX` replace the setting of the
 same name for one cluster. `TLS` can also have a `SERVER_NAME`. `TLS: False` connects without
 encryption and is for development only. Two environments that share a namespace need different
-values of `RULE_ENGINE_TEMPORAL_TASK_QUEUE_PREFIX`, or they take each other's work.
+values of `FLOW_TEMPORAL_TASK_QUEUE_PREFIX`, or they take each other's work.
 
-Codec keys: make one with `openssl rand -base64 32`. Do not reuse a key of `RULE_ENGINE_SECRET_KEYS`.
+Codec keys: make one with `openssl rand -base64 32`. Do not reuse a key of `FLOW_SECRET_KEYS`.
 Without a key nothing connects. To rotate, first deploy the new key as the last one everywhere, and
 then as the first one. Remove an old key only after the longest run plus the retention of the
 namespace. If you lose a key, open runs cannot be read any more, so back the keys up. Temporal
@@ -794,8 +775,8 @@ It must answer like the request itself, so that `save` works, and 404 or 410 if 
 result. It is asked when the step would fail, and again before the step is undone. It is required
 when `compensate` uses a value that the same step saves; that undo is skipped if there is no result.
 An undo that fails because the service is unavailable is repeated for 24 hours, after the attempts of
-its own `retry` about every 5 minutes (`RULE_ENGINE_UNDO_RETRY_SECONDS`,
-`RULE_ENGINE_UNDO_MAX_RETRY_DELAY_SECONDS`). The question of `confirm` before it has 24 hours of its
+its own `retry` about every 5 minutes (`FLOW_UNDO_RETRY_SECONDS`,
+`FLOW_UNDO_MAX_RETRY_DELAY_SECONDS`). The question of `confirm` before it has 24 hours of its
 own. Unavailable means no answer, 408, 425, 429, any 5xx but 501, a connector that is switched off,
 a token service that gives no answer, 429 or any 5xx, and an action that crashed or raised an
 `UNAVAILABLE` error. Anything else is a refusal, also rejected credentials and GraphQL errors. A
@@ -818,21 +799,19 @@ stored as `NOT_A_CODE`, but one word is kept, so never put a value in a code. Th
 Rows have no foreign keys and stay when the run or the flow is deleted. The table has one partition
 for each month (UTC). The migration creates this month and the next three; a run that ends in any
 other month goes to the default partition. See "Audit partitions" for the command that adds months.
-Read a trail with `GET audit/runs/<id>/`, which needs `rule_engine.audit`, or in Python with
+Read a trail with `GET audit/runs/<id>/`, which needs `flow.audit`, or in Python with
 `flow_core.audit.seal.read_trail`. The answer has what started the run, the version and its hash, and
 each step, branch, signal and operator action, with times in milliseconds since `started_at`. A step
 with `checks` is a decision: `case` counts from 0, and `null` is the default. A run that is still
-open, unknown or in another scope is 404. Runs that a worker of the previous release ends during a
-deploy have no trail.
-Build ids: set `RULE_ENGINE_BUILD_ID` of every process to its image digest or commit. Each attempt of
+open, unknown or in another scope is 404.
+Build ids: set `FLOW_BUILD_ID` of every process to its image digest or commit. Each attempt of
 an action, of a request that can change something and of a publish step, and each attempt to undo a
 step, records the build that ran it, in `FlowStepRun.build_id` and in the trail. If a worker sent a
 request and died, that is the build that sent it last. If the run ends before that step is recorded,
 the trail still lists the request: `SUCCEEDED` if its answer was written down, else `UNKNOWN`. Without the setting, or if it is empty, the record
 says `unknown`. An empty build means that the step has no effect of its own (also a detached step,
-which its own run records, and the question of `confirm`), or that a worker of an older release
-recorded it. The id has at most 200 visible ASCII characters. With any other value the process does
-not start. Build ids in the trail are complete once all processes run this release.
+which its own run records, and the question of `confirm`). The id has at most 200 visible ASCII
+characters. With any other value the process does not start.
 Change history: every change to a flow writes one `FlowChangeEvent` in the same transaction: the
 action (`CREATE`, `EDIT`, `SUBMIT`, `REJECT`, `PUBLISH`, `RESTORE`, `ENABLE`, `DISABLE`, `SETTINGS`), who, when, an optional reason, and
 a hash before and after. An event with a version number has the hashes of the definition of that
@@ -840,23 +819,21 @@ version; `EDIT` with two equal hashes means that only the layout changed. An `ED
 hashes of the settings (name, description, enabled, run permission, and the runtime if it is not `postgres`). A change that fails or changes
 nothing writes no event. Definitions and settings themselves are never stored in it. A reason is kept
 as typed, so do not put personal data in it.
-List the events with `GET audit/changes/?flow=<slug>`, which needs `rule_engine.audit`. It returns the
+List the events with `GET audit/changes/?flow=<slug>`, which needs `flow.audit`. It returns the
 newest first, 50 at a time. Pass `next_before` as `before` to get the next page. Without `flow` it
 lists all flows of the scope.
 Change flows only with `create_flow`, `save_draft`, `create_draft`, `edit_draft`, `publish_version`,
 `set_enabled` and `save_settings` in `flow_core.execution.service`, `submit`, `approve`, `reject` and `restore` in `flow_core.authoring.lifecycle`, the JSON API or the Django admin.
-Writing to the models directly is not recorded, nor is what a process of the previous release
-changes during a deploy. Without `principal` the actor kind is `system`. The Django admin records
+Writing to the models directly is not recorded. Without `principal` the actor kind is `system`. The Django admin records
 kind `user` and the primary key of the user. It can write drafts and settings, but it cannot set the
 active version, change a published version, rename a flow or delete a flow or version.
 A flow that has a version cannot be deleted: `flow.delete()` raises `ProtectedError`. Use
 `set_enabled(flow, False)` instead. Do not delete versions yourself, because the audit names them.
 What operators did (`FlowControlEvent`) stays when the run is deleted. It has a plain `run_id`, so
 use `FlowControlEvent.objects.filter(run_id=run.pk)`; `run.control_events` no longer exists.
-While a process of the previous release still runs, a run that it deletes takes its events with it.
 Detached steps (`"detach": true` on `action` and `request`): start an independent child run
 (`parent_run`), the parent continues, child failure never fails the parent. Default join timeout
-(`RULE_ENGINE_DEFAULT_JOIN_TIMEOUT_SECONDS`). Action timeouts: an action that runs longer than
+(`FLOW_DEFAULT_JOIN_TIMEOUT_SECONDS`). Action timeouts: an action that runs longer than
 declared is rolled back and fails with `ACTION_TIMEOUT` (it cannot be killed mid-call, and
 non-database side effects stay). `register_methods(obj, "prefix", {...})` exposes class methods.
 
@@ -873,16 +850,16 @@ Copy `.env.example` to `.env` and export it before `runserver`. Unset variables 
 
 | Variable | Default when unset | Used by |
 |---|---|---|
-| `RULE_ENGINE_TEST_DB_HOST` | `localhost` | `tests.settings` |
-| `RULE_ENGINE_TEST_DB_PORT` | `5433` | `tests.settings` |
-| `RULE_ENGINE_TEST_DB_NAME` | `rule_engine` | `tests.settings` |
-| `RULE_ENGINE_TEST_DB_USER` | `rule_engine` | `tests.settings` |
-| `RULE_ENGINE_TEST_DB_PASSWORD` | `rule_engine` | `tests.settings` |
-| `RULE_ENGINE_FERNET_KEY` | a new key every process | `tests.settings` `SECRET_KEYS`. Set this or secrets written by `set_secret` cannot be decrypted after a restart |
-| `RULE_ENGINE_HTTP_SENDER` | `tests.fakes.FakeSender` | Set `flow_integrations.http.sender.RequestsSender` to call Saleor for real |
-| `SALEOR_TOKEN` | empty | Loaded into `RULE_ENGINE_ENV_SECRETS` as `SALEOR_TOKEN` for a profile ref `{"provider": "env", "name": "SALEOR_TOKEN"}` |
+| `FLOW_TEST_DB_HOST` | `localhost` | `tests.settings` |
+| `FLOW_TEST_DB_PORT` | `5433` | `tests.settings` |
+| `FLOW_TEST_DB_NAME` | `rule_engine` | `tests.settings` |
+| `FLOW_TEST_DB_USER` | `rule_engine` | `tests.settings` |
+| `FLOW_TEST_DB_PASSWORD` | `rule_engine` | `tests.settings` |
+| `FLOW_FERNET_KEY` | a new key every process | `tests.settings` `SECRET_KEYS`. Set this or secrets written by `set_secret` cannot be decrypted after a restart |
+| `FLOW_HTTP_SENDER` | `tests.fakes.FakeSender` | Set `flow_integrations.http.sender.RequestsSender` to call Saleor for real |
+| `SALEOR_TOKEN` | empty | Loaded into `FLOW_ENV_SECRETS` as `SALEOR_TOKEN` for a profile ref `{"provider": "env", "name": "SALEOR_TOKEN"}` |
 
-`RULE_ENGINE_AUTHENTICATOR`, `RULE_ENGINE_SCOPE_RESOLVER`, `RULE_ENGINE_PUBLISH_TOPICS`, and `RULE_ENGINE_MESSAGE_PUBLISHER` are Django settings in `tests/settings.py`, not environment variables. The dev server is:
+`FLOW_AUTHENTICATOR`, `FLOW_SCOPE_RESOLVER`, `FLOW_PUBLISH_TOPICS`, and `FLOW_MESSAGE_PUBLISHER` are Django settings in `tests/settings.py`, not environment variables. The dev server is:
 
 ```sh
 set -a && source .env && set +a
@@ -913,7 +890,7 @@ scripts/check.sh
 ```
 
 It starts the bundled database (postgres:16 on localhost:5433) if it is not reachable, and leaves
-it running. With another `RULE_ENGINE_TEST_DB_HOST` or `_PORT`, start that database yourself. The
+it running. With another `FLOW_TEST_DB_HOST` or `_PORT`, start that database yourself. The
 script exits with 1 if any part fails, and names the parts. Set `PYTHON` if the environment is not
 in `.venv`. To run one test file, start the database yourself:
 
@@ -922,6 +899,6 @@ docker compose up -d --wait
 .venv/bin/python -m pytest tests/test_publish.py
 ```
 
-Override the connection with `RULE_ENGINE_TEST_DB_HOST`, `_PORT`, `_NAME`, `_USER`,
+Override the connection with `FLOW_TEST_DB_HOST`, `_PORT`, `_NAME`, `_USER`,
 `_PASSWORD`. `tests/test_postgres_concurrency.py` runs threads against real locks: one claim
 wins, and eight branches finishing together close the join once.

@@ -28,6 +28,7 @@ On the same day the user asked for two separate solutions: "I would like separe 
 
 - The engine code exists twice. A fix in one project has to be made in the other by hand, if it needs it.
 - Both use the Python package name `rule_engine`, so they cannot be installed in one environment. Each has its own. The user confirmed on 2026-12-27 that both keep the name.
+  **Changed later on 2026-12-27:** at the user's request ("I do not want include my own rule engine before") this project no longer uses any `rule_engine` name: packages `flow_*`, label and tables `flow_core`, settings `FLOW_*`, commands `flow_*`, permissions `flow.*`, one initial migration. See "Renamed and moved" in the README and ADR 0059. The two projects no longer share a package name, an app label or a setting prefix; installing both in one environment has not been tried.
 - Every installation, also for development, needs a Temporal server. Tests use the time-skipping server.
 - An immediate flow can no longer run inside the caller's open transaction, because the worker must see the saved run. Its actions no longer roll back with the caller.
 - An immediate flow gets slower by several round trips to Temporal. To be measured in TMP-11.

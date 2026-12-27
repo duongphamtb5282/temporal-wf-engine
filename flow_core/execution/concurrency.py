@@ -60,7 +60,7 @@ HOLDER = Place(RunStatus.PENDING, KeyState.HOLDING)
 def _lock_number(scope: str, flow_pk: Any, key: str) -> int:
     """Postgres locks a number, so the key gets a hash. Two keys with the same hash would only
     wait for each other."""
-    name = f"rule_engine.key:{scope}:{flow_pk}:{key}"
+    name = f"flow.key:{scope}:{flow_pk}:{key}"
     return int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "big", signed=True)
 
 
@@ -149,11 +149,11 @@ def _start_next(flow_pk: Any, key: str) -> bool:
 # keys took 90 ms on a laptop.
 _FORGOTTEN_KEYS = """
 WITH RECURSIVE waiting AS (
-    (SELECT flow_id, correlation_key, scope FROM rule_engine_flowrun
+    (SELECT flow_id, correlation_key, scope FROM flow_core_flowrun
      WHERE key_state = 'WAITING' ORDER BY flow_id, correlation_key LIMIT 1)
     UNION ALL
     SELECT following.* FROM waiting CROSS JOIN LATERAL (
-        SELECT flow_id, correlation_key, scope FROM rule_engine_flowrun
+        SELECT flow_id, correlation_key, scope FROM flow_core_flowrun
         WHERE key_state = 'WAITING'
           AND (flow_id, correlation_key) > (waiting.flow_id, waiting.correlation_key)
         ORDER BY flow_id, correlation_key LIMIT 1
@@ -161,7 +161,7 @@ WITH RECURSIVE waiting AS (
 )
 SELECT scope, flow_id, correlation_key FROM waiting
 WHERE NOT EXISTS (
-    SELECT FROM rule_engine_flowrun AS holder
+    SELECT FROM flow_core_flowrun AS holder
     WHERE holder.flow_id = waiting.flow_id AND holder.correlation_key = waiting.correlation_key
       AND holder.key_state = 'HOLDING'
 )
@@ -177,7 +177,7 @@ def _forgotten_keys() -> list[tuple[str, Any, str]]:
 
 def start_forgotten_runs() -> None:
     """Start runs that wait for a key that nobody holds. The engine leaves none behind; this is
-    for a holder that was deleted or changed by hand, or ended by a worker of an older release.
+    for a holder that was deleted or changed by hand.
 
     A key that is locked is skipped: whoever has it takes care of it, or the next sweep does. So is
     one whose next run cannot be read, or it would stop all other work of the sweeper."""

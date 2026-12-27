@@ -1,4 +1,4 @@
-"""Lifecycle events. Host projects receive them through ``RULE_ENGINE_EVENT_SINK``."""
+"""Lifecycle events. Host projects receive them through ``FLOW_EVENT_SINK``."""
 
 import logging
 

@@ -74,7 +74,7 @@ RETRY = {"max_attempts": 3, "initial_delay_seconds": RETRY_SECONDS, "jitter": 0}
 
 @pytest.fixture(autouse=True)
 def _build(settings):
-    settings.RULE_ENGINE_BUILD_ID = BUILD
+    settings.FLOW_BUILD_ID = BUILD
 
 
 @pytest.fixture
@@ -221,7 +221,7 @@ def test_final_action_does_not_happen_after_a_cancel(attempt_of):
 
 
 def test_message_is_queued_once(attempt_of, run_is_untouched, settings):
-    settings.RULE_ENGINE_PUBLISH_TOPICS = ["orders"]
+    settings.FLOW_PUBLISH_TOPICS = ["orders"]
     attempt, step = attempt_of(MESSAGE, vars={"id": 4}, branch_key="fork:a")
     step = step.model_copy(update=WITH_ID)
 
@@ -237,7 +237,7 @@ def test_message_is_queued_once(attempt_of, run_is_untouched, settings):
 
 
 def test_message_without_its_value_is_a_result(attempt_of, settings):
-    settings.RULE_ENGINE_PUBLISH_TOPICS = ["orders"]
+    settings.FLOW_PUBLISH_TOPICS = ["orders"]
     attempt, step = attempt_of(MESSAGE)
     step = step.model_copy(update=WITH_ID)
 

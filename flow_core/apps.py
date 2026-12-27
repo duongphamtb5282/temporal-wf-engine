@@ -4,11 +4,9 @@ from flow_common import conf
 from flow_integrations.registry import load_action_modules
 
 
-class RuleEngineConfig(AppConfig):
+class FlowCoreConfig(AppConfig):
     name = "flow_core"
-    # The label names the tables, the migrations and the models in other apps. It stays.
-    label = "rule_engine"
-    verbose_name = "Rule engine"
+    verbose_name = "Flows on Temporal"
     default_auto_field = "django.db.models.BigAutoField"
 
     def ready(self) -> None:

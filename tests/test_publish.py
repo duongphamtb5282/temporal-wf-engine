@@ -182,7 +182,7 @@ def _one(step, **extra):
 
 @pytest.fixture
 def topics(settings):
-    settings.RULE_ENGINE_PUBLISH_TOPICS = ["orders"]
+    settings.FLOW_PUBLISH_TOPICS = ["orders"]
 
 
 def _not_declared(*choices, step="only"):

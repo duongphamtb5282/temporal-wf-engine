@@ -104,7 +104,7 @@ FLOW = {
 
 
 def test_order_that_cannot_be_shipped_is_undone(live_server, settings, shop):
-    settings.RULE_ENGINE_HTTP_SENDER = "flow_integrations.http.sender.RequestsSender"
+    settings.FLOW_HTTP_SENDER = "flow_integrations.http.sender.RequestsSender"
     service.save_connector(
         "acme",
         "shop",
@@ -130,7 +130,7 @@ def test_order_that_cannot_be_shipped_is_undone(live_server, settings, shop):
     assert run["status"] == "PENDING"
 
     for _ in range(10):  # cron runs it every few seconds
-        call_command("rule_engine_process_due")
+        call_command("flow_process_due")
         run = call("GET", f"runs/{run['id']}/")["run"]
         if run["finished_at"]:
             break
