@@ -410,6 +410,20 @@ def test_signal_to_a_run_that_waits_for_its_key_is_held_back(
 
 
 @committed
+def test_signal_is_sent_if_the_run_got_its_key_meanwhile(make_remote_flow, start, signal, remote):
+    """The sender read the run before that and still takes it for a waiting one."""
+    flow = make_remote_flow(keyed_flow("queue"))
+    first, second = start(flow, ORDER), start(flow, ORDER)
+    sent = signal(second)
+    assert sent.run.status == RunStatus.QUEUED
+    _end(first)
+
+    assert deliver(Message.SIGNAL, sent) is Delivery.ACKNOWLEDGED
+
+    assert remote.calls[-1] == ("signal", sent.pk)
+
+
+@committed
 def test_cancel_of_a_run_that_waits_for_its_key_ends_it_here(
     make_remote_flow, start, cancel, remote
 ):
@@ -759,6 +773,15 @@ def test_admin_says_why_a_runtime_is_refused(admin, make_flow, remote):
 
     assert response.context["adminform"].form.errors == {"runtime": REASONS}
     assert Flow.objects.get().runtime == conf.POSTGRES_RUNTIME
+
+
+def test_admin_can_take_a_flow_off_a_runtime_that_is_gone(admin, make_remote_flow, settings):
+    flow = make_remote_flow(SIMPLE)
+    settings.RULE_ENGINE_RUNTIMES = {}
+
+    page = admin.get(f"/admin/rule_engine/flow/{flow.pk}/change/")
+
+    assert page.context["adminform"].form.initial["runtime"] == REMOTE
 
 
 def test_admin_offers_no_runtime_for_a_new_flow(admin, remote):

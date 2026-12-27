@@ -61,7 +61,7 @@ def deliver(message: Message, row: FlowRun | FlowSignal) -> Delivery:
     The row must be committed. It may have been told before: runtimes accept a repeat. Errors are
     logged without what a runtime says beyond its own three errors, which hold no values."""
     run = _run_of(row)
-    if run.status == RunStatus.QUEUED:
+    if run.status == RunStatus.QUEUED and _still_waits(run):
         return Delivery.HELD
     try:
         getattr(runtime.get_remote(run.runtime), message.value.method)(row)
@@ -81,6 +81,11 @@ def deliver(message: Message, row: FlowRun | FlowSignal) -> Delivery:
         **{column: clock.now()}
     )
     return Delivery.ACKNOWLEDGED
+
+
+def _still_waits(run: FlowRun) -> bool:
+    """The caller may have read the run before it got its key. It never waits again after that."""
+    return FlowRun.objects.filter(pk=run.pk, status=RunStatus.QUEUED).exists()
 
 
 def _run_of(row: FlowRun | FlowSignal) -> FlowRun:

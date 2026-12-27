@@ -46,8 +46,11 @@ class FlowAdmin(RecordedAdmin):
         return self.readonly_fields if obj is None else (*self.readonly_fields, "scope", "slug")
 
     def get_exclude(self, request, obj=None):
-        """A flow is made on ``postgres``. Without another runtime there is nothing to choose."""
-        return None if obj is not None and conf.runtimes() else ("runtime",)
+        """A flow is made on ``postgres``. Without another runtime there is nothing to choose,
+        unless the flow still has one that is gone."""
+        if obj is None or (obj.runtime == conf.POSTGRES_RUNTIME and not conf.runtimes()):
+            return ("runtime",)
+        return None
 
     def save_model(self, request, obj, form, change):
         principal = _principal(request)
