@@ -10,14 +10,11 @@ from django.db import IntegrityError, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.models import ProtectedError
 
-from rule_engine import clock
-from rule_engine.engine import service
-from rule_engine.errors import (
-    BreakingChangeError,
-    ImmutableVersionError,
-    PublishError,
-)
-from rule_engine.models import (
+from flow_common import clock
+from flow_common.errors import BreakingChangeError, ImmutableVersionError, PublishError
+from flow_common.principal import SYSTEM, Principal
+from flow_core.execution import service
+from flow_core.models import (
     ControlAction,
     Flow,
     FlowAudit,
@@ -28,7 +25,6 @@ from rule_engine.models import (
     FlowVersion,
     RunStatus,
 )
-from rule_engine.principal import SYSTEM, Principal
 
 from . import hooks
 from .migrations_helper import (

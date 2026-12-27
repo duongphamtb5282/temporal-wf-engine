@@ -13,17 +13,10 @@ from urllib.parse import urlsplit
 
 from django.test import TestCase, override_settings
 
-from rule_engine import tracing
-from rule_engine.engine import service
-from rule_engine.engine.scheduler import run_until_idle
-from rule_engine.models import (
-    TERMINAL_RUN_STATUSES,
-    Flow,
-    FlowRun,
-    FlowStepRun,
-    StepKind,
-    StepStatus,
-)
+from flow_common import tracing
+from flow_core.execution import service
+from flow_core.models import TERMINAL_RUN_STATUSES, Flow, FlowRun, FlowStepRun, StepKind, StepStatus
+from flow_legacy.scheduler import run_until_idle
 
 from .. import actions, hooks
 from ..conftest import PRINCIPAL

@@ -27,19 +27,19 @@ from temporalio.exceptions import ApplicationError, TemporalError
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.worker import Worker
 
-from rule_engine.models import FlowRun, FlowSignal
-from rule_engine.runtime import (
+from flow_core.domain.semantics import trail
+from flow_core.execution.runtime import (
     OpenStep,
     RunClosed,
     RunState,
     RuntimeMisconfigured,
     RuntimeUnavailable,
 )
-from rule_engine.semantics import trail
-from rule_engine_temporal import client as client_module
-from rule_engine_temporal import conf, messages
-from rule_engine_temporal.client import ERRORS, TemporalRuntime
-from rule_engine_temporal.codec import CodecError, data_converter
+from flow_core.models import FlowRun, FlowSignal
+from flow_temporal import client as client_module
+from flow_temporal import conf, messages
+from flow_temporal.client import ERRORS, TemporalRuntime
+from flow_temporal.codec import CodecError, data_converter
 
 from .temporal_server import Door, free_port, running_server
 
@@ -719,7 +719,7 @@ FORK = """
 import os, sys, threading
 import django
 django.setup()
-from rule_engine_temporal.client import TemporalRuntime
+from flow_temporal.client import TemporalRuntime
 
 runtime = TemporalRuntime("temporal:x", {
     "ADDRESS": sys.argv[1], "NAMESPACE": "default", "TLS": False})
@@ -963,7 +963,7 @@ def test_prefix_of_the_queues(settings):
 
 
 def test_unsupported_asks_the_limits():
-    from rule_engine.schema.definition import parse_definition
+    from flow_core.domain.schema.definition import parse_definition
 
     slow = {
         "type": "request",

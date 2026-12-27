@@ -10,12 +10,14 @@ import pytest
 from django.db import transaction
 from pydantic import TypeAdapter
 
-from rule_engine import lifecycle
-from rule_engine.engine import service
-from rule_engine.errors import FlowErrorCode, StepNotAllowed
-from rule_engine.hashing import canonical_hash
-from rule_engine.limited_authors import OPEN_STEP_TYPES, check_steps
-from rule_engine.models import (
+from flow_common.errors import FlowErrorCode, StepNotAllowed
+from flow_common.hashing import canonical_hash
+from flow_common.principal import Principal
+from flow_core.authoring import lifecycle
+from flow_core.authoring.limited_authors import OPEN_STEP_TYPES, check_steps
+from flow_core.domain.schema.definition import FlowDefinition, Step
+from flow_core.execution import service
+from flow_core.models import (
     Flow,
     FlowChangeEvent,
     FlowControlEvent,
@@ -24,8 +26,6 @@ from rule_engine.models import (
     FlowVersion,
     VersionStatus,
 )
-from rule_engine.principal import Principal
-from rule_engine.schema.definition import FlowDefinition, Step
 
 from . import hooks
 from .flows import with_declared_undo

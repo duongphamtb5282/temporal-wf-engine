@@ -7,10 +7,10 @@ import pytest
 from django.core.management import call_command
 from django.db import connection
 
-from rule_engine.engine import service
-from rule_engine.errors import ImmutableVersionError
-from rule_engine.models import FlowRun, FlowVersion, RunStatus, StepKind, VersionStatus
-from rule_engine.semantics import versions
+from flow_common.errors import ImmutableVersionError
+from flow_core.domain.semantics import versions
+from flow_core.execution import service
+from flow_core.models import FlowRun, FlowVersion, RunStatus, StepKind, VersionStatus
 
 from . import hooks
 from .fakes import FakeSender, json_response

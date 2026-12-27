@@ -12,9 +12,10 @@ from pathlib import Path
 import pytest
 from django.core.management import CommandError, call_command
 
-from rule_engine import registry, usage
-from rule_engine.engine import service
-from rule_engine.models import FlowRun, FlowVersion, RunStatus, VersionStatus
+from flow_core.authoring import usage
+from flow_core.execution import service
+from flow_core.models import FlowRun, FlowVersion, RunStatus, VersionStatus
+from flow_integrations import registry
 
 from .flows import with_declared_undo
 from .second_person import publish
@@ -26,7 +27,7 @@ from functools import wraps
 
 from pydantic import BaseModel, Field
 
-from rule_engine.registry import action, register_methods
+from flow_integrations.registry import action, register_methods
 
 
 class Line(BaseModel):
@@ -419,7 +420,7 @@ from pydantic import (
     field_validator,
 )
 
-from rule_engine.registry import action
+from flow_integrations.registry import action
 
 
 {model}

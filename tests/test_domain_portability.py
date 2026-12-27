@@ -1,8 +1,8 @@
 """The same engine runs unrelated domains with no engine change: only flows, a connector and
 data differ. These are the two shapes the design targets (commerce and health care)."""
 
-from rule_engine.models import FlowRun, FlowStepRun, RunStatus
-from rule_engine.views import serialize_run
+from flow_api.views import serialize_run
+from flow_core.models import FlowRun, FlowStepRun, RunStatus
 
 from .fakes import FakeSender, json_response
 

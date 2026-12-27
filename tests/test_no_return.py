@@ -11,10 +11,10 @@ import pytest
 from django.db import connection
 from pydantic import ValidationError
 
-from rule_engine.engine import runner, service
-from rule_engine.errors import FlowErrorCode, NotCancellable, PublishError
-from rule_engine.http import request_step
-from rule_engine.models import (
+from flow_common.errors import FlowErrorCode, NotCancellable, PublishError
+from flow_core.domain.schema.definition import parse_definition
+from flow_core.execution import service
+from flow_core.models import (
     BranchStatus,
     FlowControlEvent,
     FlowRun,
@@ -22,7 +22,8 @@ from rule_engine.models import (
     RunStatus,
     StepKind,
 )
-from rule_engine.schema.definition import parse_definition
+from flow_integrations.http import request_step
+from flow_legacy import runner
 
 from . import actions, hooks
 from .conftest import WorkerDied

@@ -11,7 +11,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.admin",
-    "rule_engine",
+    "flow_core",
 ]
 DATABASES = {
     "default": {
@@ -52,7 +52,7 @@ RULE_ENGINE_SECRET_KEYS = [_fernet_key] if _fernet_key else [Fernet.generate_key
 RULE_ENGINE_ALLOW_INSECURE_HTTP = True
 RULE_ENGINE_ALLOW_PRIVATE_NETWORKS = True
 # Default stays the fake sender so pytest never calls the network. Point a local server at
-# rule_engine.http.sender.RequestsSender to reach Saleor.
+# flow_integrations.http.sender.RequestsSender to reach Saleor.
 RULE_ENGINE_HTTP_SENDER = os.environ.get("RULE_ENGINE_HTTP_SENDER", "tests.fakes.FakeSender")
 _saleor_token = os.environ.get("SALEOR_TOKEN")
 RULE_ENGINE_ENV_SECRETS = {"SALEOR_TOKEN": _saleor_token} if _saleor_token else {}

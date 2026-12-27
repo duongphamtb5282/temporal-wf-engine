@@ -6,8 +6,9 @@ gone with it, or a new worker would do it twice."""
 import pytest
 from django.db.models import F
 
-from rule_engine.engine import attempts, runner
-from rule_engine.models import FlowOutbox, FlowRun, FlowSecret, ReceiptState, StepReceipt
+from flow_core.execution import attempts
+from flow_core.models import FlowOutbox, FlowRun, FlowSecret, ReceiptState, StepReceipt
+from flow_legacy import runner
 
 from . import actions
 from .conftest import WorkerDied

@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from rule_engine.errors import ErrorCategory, FlowErrorCode
+from flow_common.errors import ErrorCategory, FlowErrorCode
+
+from .import_scan import ENGINE_PACKAGES
 
 ROOT = Path(__file__).resolve().parent.parent
 PASSED = "All checks passed."
@@ -20,7 +22,7 @@ def repo_copy(tmp_path):
     """The engine with one trivial test, which needs no database."""
     copy = tmp_path / "repo"
     ignore = shutil.ignore_patterns("__pycache__")
-    for folder in ("rule_engine", "scripts"):
+    for folder in (*ENGINE_PACKAGES, "flow_temporal", "scripts"):
         shutil.copytree(ROOT / folder, copy / folder, ignore=ignore)
     for name in ("pyproject.toml", "docker-compose.yml"):
         shutil.copy(ROOT / name, copy / name)
@@ -96,11 +98,11 @@ def run_check(repo_copy, tmp_path, docker_log):
 
 
 def _break_lint(copy):
-    (copy / "rule_engine" / "unused.py").write_text("import os\n")
+    (copy / "flow_core" / "unused.py").write_text("import os\n")
 
 
 def _break_migrations(copy):
-    models = copy / "rule_engine" / "models.py"
+    models = copy / "flow_core" / "models.py"
     models.write_text(
         models.read_text() + "\n\nclass Unmigrated(models.Model):\n    name = models.TextField()\n"
     )

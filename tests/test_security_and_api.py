@@ -3,15 +3,15 @@ import uuid
 
 import pytest
 
-from rule_engine.engine import service
-from rule_engine.errors import IdempotencyConflict
-from rule_engine.http.retry import Outcome, decide_retry
-from rule_engine.http.sender import BlockedDestination, RequestsSender, SendRequest
-from rule_engine.models import FlowRun, FlowSecret, FlowSignal, RunStatus
-from rule_engine.principal import Principal
-from rule_engine.schema.definition import RetryPolicy, parse_definition
-from rule_engine.schema.manifest import build_manifest, diff_manifests
-from rule_engine.secrets import SecretInUse, delete_secret, resolve_secret, set_secret
+from flow_common.errors import IdempotencyConflict
+from flow_common.principal import Principal
+from flow_core.domain.schema.definition import RetryPolicy, parse_definition
+from flow_core.domain.schema.manifest import build_manifest, diff_manifests
+from flow_core.execution import service
+from flow_core.models import FlowRun, FlowSecret, FlowSignal, RunStatus
+from flow_integrations.http.retry import Outcome, decide_retry
+from flow_integrations.http.sender import BlockedDestination, RequestsSender, SendRequest
+from flow_integrations.secrets import SecretInUse, delete_secret, resolve_secret, set_secret
 
 from .fakes import FakeSender
 

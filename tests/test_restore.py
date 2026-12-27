@@ -4,16 +4,17 @@ import json
 
 import pytest
 
-from rule_engine import lifecycle
-from rule_engine.engine import service
-from rule_engine.errors import (
+from flow_common.errors import (
     ApprovalRequired,
     ContractMismatch,
     FlowErrorCode,
     FlowInactive,
     PermissionDenied,
 )
-from rule_engine.models import (
+from flow_common.principal import Principal
+from flow_core.authoring import lifecycle
+from flow_core.execution import service
+from flow_core.models import (
     ApprovalBasis,
     Flow,
     FlowApproval,
@@ -26,7 +27,6 @@ from rule_engine.models import (
     RunStatus,
     VersionStatus,
 )
-from rule_engine.principal import Principal
 
 from . import hooks
 from .flows import keyed_flow

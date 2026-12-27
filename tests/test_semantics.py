@@ -1,21 +1,20 @@
 """What a step means, without Django, a database or a clock (AD-3)."""
 
-import importlib
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from rule_engine.errors import ErrorCategory, Failure
-from rule_engine.models import RunStatus
-from rule_engine.semantics import steps
-from rule_engine.semantics.conditions import count_checks, evaluate_condition
+from flow_common.errors import ErrorCategory, Failure
+from flow_core.domain.semantics import steps
+from flow_core.domain.semantics.conditions import count_checks, evaluate_condition
+from flow_core.models import RunStatus
 
 from .fakes import FakeSender, json_response
-from .import_scan import impure_uses, modules_in
+from .import_scan import ENGINE_PACKAGES, impure_uses, modules_in
 
 ROOT = Path(__file__).parent.parent
-FORBIDDEN = ("rule_engine.conf", "rule_engine.clock")
+FORBIDDEN = ("flow_common.conf", "flow_common.clock")
 ALLOWED = ("ast", "collections", "dataclasses", "datetime", "decimal", "enum", "pydantic")
 ALLOWED += ("email.utils.parsedate_to_datetime", "re", "typing")
 
@@ -198,20 +197,20 @@ def test_runner_uses_each_function_once_per_step(connector, make_flow, start, se
 
 
 def test_semantics_reaches_nothing_impure():
-    modules = modules_in("rule_engine.semantics", ROOT)
+    modules = modules_in("flow_core.domain.semantics", ROOT)
 
     assert set(modules) >= {
-        "rule_engine.semantics",
-        "rule_engine.semantics.conditions",
-        "rule_engine.semantics.expressions",
-        "rule_engine.semantics.joins",
-        "rule_engine.semantics.paths",
-        "rule_engine.semantics.retry",
-        "rule_engine.semantics.steps",
+        "flow_core.domain.semantics",
+        "flow_core.domain.semantics.conditions",
+        "flow_core.domain.semantics.expressions",
+        "flow_core.domain.semantics.joins",
+        "flow_core.domain.semantics.paths",
+        "flow_core.domain.semantics.retry",
+        "flow_core.domain.semantics.steps",
     }
     assert (
         impure_uses(
-            modules, allowed=ALLOWED, forbidden=FORBIDDEN, follow=("rule_engine",), roots=[ROOT]
+            modules, allowed=ALLOWED, forbidden=FORBIDDEN, follow=ENGINE_PACKAGES, roots=[ROOT]
         )
         == []
     )
@@ -220,7 +219,7 @@ def test_semantics_reaches_nothing_impure():
 @pytest.mark.parametrize(
     ("_case", "helper", "reached"),
     [
-        ("module", "from rule_engine import clock", "rule_engine.clock"),
+        ("module", "from flow_common import clock", "flow_common.clock"),
         ("inside_a_function", "def f():\n    import random", "random"),
         ("submodule", "from django.utils import timezone", "django.utils.timezone"),
         ("reads_the_time", "import datetime\nx = datetime.datetime.now()", "now()"),
@@ -254,30 +253,8 @@ def test_scan_reports_the_chain_through_a_helper(tmp_path, _case, helper, reache
         ["sample.pure"],
         allowed=ALLOWED,
         forbidden=FORBIDDEN,
-        follow=("sample", "rule_engine"),
+        follow=("sample", *ENGINE_PACKAGES),
         roots=[tmp_path, ROOT],
     )
 
     assert f"sample.pure -> sample.helper -> {reached}" in found
-
-
-# ------------------------------------------------------------------------- old import paths
-
-EXPORTED_IN_0_1_0 = {
-    "conditions": ["OPERATORS", "ConditionError", "validate_condition", "evaluate_condition"]
-    + ["values_equal", "compare"],
-    "expressions": ["MAX_LENGTH", "MAX_NODES", "FUNCTIONS", "ExpressionError", "to_decimal"]
-    + ["parse", "validate_expression", "evaluate_expression"],
-    "paths": ["ROOTS", "MissingType", "MISSING", "PathError", "ReferenceMissing", "is_ref"]
-    + ["parse_path", "validate_ref", "resolve_path", "resolve_structure", "iter_refs"],
-}
-
-
-@pytest.mark.parametrize(
-    ("module", "name"), [(m, name) for m, names in EXPORTED_IN_0_1_0.items() for name in names]
-)
-def test_old_import_path_gives_the_same_object(module, name):
-    old = importlib.import_module(f"rule_engine.{module}")
-    new = importlib.import_module(f"rule_engine.semantics.{module}")
-
-    assert getattr(old, name) is getattr(new, name)

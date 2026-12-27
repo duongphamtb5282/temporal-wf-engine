@@ -6,8 +6,8 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext, override_settings
 
-from rule_engine.engine import service
-from rule_engine.models import FlowAudit, FlowRun, RunStatus
+from flow_core.execution import service
+from flow_core.models import FlowAudit, FlowRun, RunStatus
 
 from . import hooks
 from .fakes import FakeSender, json_response

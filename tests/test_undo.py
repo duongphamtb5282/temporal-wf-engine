@@ -7,13 +7,14 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from rule_engine import clock
-from rule_engine.engine import runner, service, undo
-from rule_engine.errors import ErrorCategory, Failure
-from rule_engine.http import request_step
-from rule_engine.models import FlowRun, FlowSecret, ReceiptState, RunStatus, StepKind, StepStatus
-from rule_engine.semantics.effects import had_no_effect
-from rule_engine.views import serialize_run
+from flow_api.views import serialize_run
+from flow_common import clock
+from flow_common.errors import ErrorCategory, Failure
+from flow_core.domain.semantics.effects import had_no_effect
+from flow_core.execution import service, undo
+from flow_core.models import FlowRun, FlowSecret, ReceiptState, RunStatus, StepKind, StepStatus
+from flow_integrations.http import request_step
+from flow_legacy import runner
 
 from . import actions, hooks
 from .conftest import WorkerDied

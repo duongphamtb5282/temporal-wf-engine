@@ -2,7 +2,7 @@ import json
 from collections import deque
 from urllib.parse import urlsplit
 
-from rule_engine.http.sender import HttpNetworkError, HttpResponse, HttpTimeout
+from flow_integrations.http.sender import HttpNetworkError, HttpResponse, HttpTimeout
 
 
 class FakeSender:

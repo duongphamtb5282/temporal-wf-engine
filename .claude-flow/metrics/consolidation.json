@@ -1,0 +1,31 @@
+{
+  "timestamp": "2026-12-27T08:00:39.067Z",
+  "distillationEnabled": true,
+  "patternsConsolidated": 0,
+  "memoryCleaned": 0,
+  "duplicatesRemoved": 0,
+  "episodes": 0,
+  "episodeEmbeddings": 0,
+  "patternEmbeddings": 0,
+  "causalEdges": 0,
+  "promoted": 0,
+  "byProvenance": {},
+  "namespaces": [],
+  "dryRun": false,
+  "corrupt": false,
+  "skipped": "no-db; no memory_entries",
+  "stores": [
+    {
+      "dbPath": "/Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/memory.db",
+      "processed": 0,
+      "patterns": 0,
+      "skipped": "no-db"
+    },
+    {
+      "dbPath": "/Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/agentdb-memory.db",
+      "processed": 0,
+      "patterns": 0,
+      "skipped": "no memory_entries"
+    }
+  ]
+}

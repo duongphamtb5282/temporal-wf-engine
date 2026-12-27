@@ -1,0 +1,76 @@
+[2026-12-27T06:54:38.989Z] [INFO] AI workers disabled (default) - all workers run local-only. Enable with `daemon start --headless`, daemon.aiWorkers.enabled=true in ~/.claude-flow/config.json (a project config cannot enable it), or RUFLO_DAEMON_AI_WORKERS=1 (#2661)
+[2026-12-27T06:54:38.989Z] [INFO] Scheduled map (interval: 900s, first run in 0s)
+[2026-12-27T06:54:38.989Z] [INFO] Scheduled audit (interval: 600s, first run in 120s)
+[2026-12-27T06:54:38.989Z] [INFO] Scheduled optimize (interval: 900s, first run in 240s)
+[2026-12-27T06:54:38.989Z] [INFO] Scheduled consolidate (interval: 1800s, first run in 360s)
+[2026-12-27T06:54:38.989Z] [INFO] Scheduled testgaps (interval: 1200s, first run in 480s)
+[2026-12-27T06:54:38.989Z] [INFO] Scheduled backup (interval: 86400s, first run in 600s)
+[2026-12-27T06:54:38.989Z] [INFO] Scheduled harness (interval: 21600s, first run in 720s)
+[2026-12-27T06:54:38.989Z] [INFO] Lifecycle monitor active (workspace-removal, ttl=43200s, idle=1800s)
+[2026-12-27T06:54:38.997Z] [INFO] Daemon started (PID: 4665, CPUs: 18, workers: 7, maxCpuLoad: 14.4, minFreeMemoryPercent: 5%)
+[2026-12-27T06:54:38.998Z] [INFO] Worker map deferred: CPU load too high: 32.86
+[2026-12-27T06:56:38.996Z] [INFO] Starting worker: audit (1/2 concurrent)
+[2026-12-27T06:56:38.997Z] [INFO] Worker audit completed in 7ms
+[2026-12-27T06:56:39.361Z] [INFO] Starting worker: map (1/2 concurrent)
+[2026-12-27T06:56:39.362Z] [INFO] Worker map completed in 7ms
+[2026-12-27T06:58:38.991Z] [INFO] Worker optimize deferred: Memory too low: 4.6% free
+[2026-12-27T07:00:39.003Z] [INFO] Starting worker: consolidate (1/2 concurrent)
+[2026-12-27T07:00:39.007Z] [INFO] Consolidate worker: /Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/memory.db skipped (no-db)
+[2026-12-27T07:00:39.007Z] [INFO] Consolidate worker: /Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/agentdb-memory.db skipped (no memory_entries)
+[2026-12-27T07:00:39.007Z] [INFO] Consolidate worker: distillation skipped (no-db; no memory_entries)
+[2026-12-27T07:00:39.007Z] [INFO] Worker consolidate completed in 15ms
+[2026-12-27T07:00:39.033Z] [INFO] Starting worker: optimize (1/2 concurrent)
+[2026-12-27T07:00:39.034Z] [INFO] Worker optimize completed in 9ms
+[2026-12-27T07:02:39.002Z] [INFO] Starting worker: testgaps (1/2 concurrent)
+[2026-12-27T07:02:39.003Z] [INFO] Worker testgaps completed in 11ms
+[2026-12-27T07:04:39.005Z] [INFO] Starting worker: backup (1/2 concurrent)
+[2026-12-27T07:04:39.013Z] [INFO] Worker backup completed in 20ms
+[2026-12-27T07:06:39.000Z] [INFO] Starting worker: harness (1/2 concurrent)
+[2026-12-27T07:06:39.001Z] [INFO] Worker harness completed in 8ms
+[2026-12-27T07:06:39.365Z] [INFO] Starting worker: audit (1/2 concurrent)
+[2026-12-27T07:06:39.366Z] [INFO] Worker audit completed in 7ms
+[2026-12-27T07:09:39.018Z] [INFO] Starting worker: map (1/2 concurrent)
+[2026-12-27T07:09:39.018Z] [INFO] Worker map completed in 19ms
+[2026-12-27T07:13:39.001Z] [INFO] Starting worker: optimize (1/2 concurrent)
+[2026-12-27T07:13:39.001Z] [INFO] Worker optimize completed in 10ms
+[2026-12-27T07:16:39.382Z] [INFO] Starting worker: audit (1/2 concurrent)
+[2026-12-27T07:16:39.383Z] [INFO] Worker audit completed in 12ms
+[2026-12-27T07:22:39.031Z] [INFO] Starting worker: testgaps (1/2 concurrent)
+[2026-12-27T07:22:39.032Z] [INFO] Worker testgaps completed in 10ms
+[2026-12-27T07:24:39.040Z] [INFO] Starting worker: map (1/2 concurrent)
+[2026-12-27T07:24:39.041Z] [INFO] Worker map completed in 10ms
+[2026-12-27T07:26:39.447Z] [INFO] Starting worker: audit (1/2 concurrent)
+[2026-12-27T07:26:39.447Z] [INFO] Worker audit completed in 43ms
+[2026-12-27T07:28:39.036Z] [INFO] Starting worker: optimize (1/2 concurrent)
+[2026-12-27T07:28:39.036Z] [INFO] Worker optimize completed in 12ms
+[2026-12-27T07:30:39.040Z] [INFO] Starting worker: consolidate (1/2 concurrent)
+[2026-12-27T07:30:39.041Z] [INFO] Consolidate worker: /Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/memory.db skipped (no-db)
+[2026-12-27T07:30:39.041Z] [INFO] Consolidate worker: /Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/agentdb-memory.db skipped (no memory_entries)
+[2026-12-27T07:30:39.041Z] [INFO] Consolidate worker: distillation skipped (no-db; no memory_entries)
+[2026-12-27T07:30:39.041Z] [INFO] Worker consolidate completed in 8ms
+[2026-12-27T07:36:39.473Z] [INFO] Starting worker: audit (1/2 concurrent)
+[2026-12-27T07:36:39.473Z] [INFO] Worker audit completed in 11ms
+[2026-12-27T07:39:39.070Z] [INFO] Starting worker: map (1/2 concurrent)
+[2026-12-27T07:39:39.071Z] [INFO] Worker map completed in 9ms
+[2026-12-27T07:42:39.062Z] [INFO] Starting worker: testgaps (1/2 concurrent)
+[2026-12-27T07:42:39.063Z] [INFO] Worker testgaps completed in 12ms
+[2026-12-27T07:43:39.059Z] [INFO] Starting worker: optimize (1/2 concurrent)
+[2026-12-27T07:43:39.060Z] [INFO] Worker optimize completed in 11ms
+[2026-12-27T07:46:39.491Z] [INFO] Starting worker: audit (1/2 concurrent)
+[2026-12-27T07:46:39.491Z] [INFO] Worker audit completed in 7ms
+[2026-12-27T07:54:39.094Z] [INFO] Starting worker: map (1/2 concurrent)
+[2026-12-27T07:54:39.095Z] [INFO] Worker map completed in 12ms
+[2026-12-27T07:56:39.511Z] [INFO] Starting worker: audit (1/2 concurrent)
+[2026-12-27T07:56:39.511Z] [INFO] Worker audit completed in 9ms
+[2026-12-27T07:58:39.081Z] [INFO] Worker optimize deferred: Memory too low: 4.0% free
+[2026-12-27T08:00:39.066Z] [INFO] Starting worker: consolidate (1/2 concurrent)
+[2026-12-27T08:00:39.066Z] [INFO] Consolidate worker: /Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/memory.db skipped (no-db)
+[2026-12-27T08:00:39.067Z] [INFO] Consolidate worker: /Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/agentdb-memory.db skipped (no memory_entries)
+[2026-12-27T08:00:39.067Z] [INFO] Consolidate worker: distillation skipped (no-db; no memory_entries)
+[2026-12-27T08:00:39.067Z] [INFO] Worker consolidate completed in 8ms
+[2026-12-27T08:00:39.080Z] [INFO] Starting worker: optimize (1/2 concurrent)
+[2026-12-27T08:00:39.080Z] [INFO] Worker optimize completed in 7ms
+[2026-12-27T08:02:39.093Z] [INFO] Starting worker: testgaps (1/2 concurrent)
+[2026-12-27T08:02:39.093Z] [INFO] Worker testgaps completed in 7ms
+[2026-12-27T08:06:39.541Z] [INFO] Starting worker: audit (1/2 concurrent)
+[2026-12-27T08:06:39.542Z] [INFO] Worker audit completed in 10ms

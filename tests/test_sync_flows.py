@@ -1,14 +1,14 @@
 import pytest
 
-from rule_engine.engine.scheduler import run_until_idle
-from rule_engine.errors import (
+from flow_common.errors import (
     ContractMismatch,
     IdempotencyConflict,
     InvalidInput,
     InvalidMode,
     PermissionDenied,
 )
-from rule_engine.models import FlowStepRun, RunStatus, StepKind, StepStatus
+from flow_core.models import FlowStepRun, RunStatus, StepKind, StepStatus
+from flow_legacy.scheduler import run_until_idle
 
 from . import actions
 

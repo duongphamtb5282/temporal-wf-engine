@@ -8,13 +8,15 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from rule_engine import events, tracing
-from rule_engine.engine import finalize, runner
-from rule_engine.models import TERMINAL_RUN_STATUSES, FlowRun, RunStatus
+from flow_common import events, tracing
+from flow_core.execution import finalize
+from flow_core.models import TERMINAL_RUN_STATUSES, FlowRun, RunStatus
+from flow_legacy import runner
 
 from .fakes import FakeSender, json_response
+from .import_scan import ENGINE_PACKAGES
 
-ROOT = Path(__file__).parent.parent / "rule_engine"
+ROOT = Path(__file__).parent.parent
 OK, REFUSED = json_response(200, {}), json_response(422, {})
 
 
@@ -252,12 +254,13 @@ def _given_names(node: ast.AST) -> list[tuple[str, ast.AST]]:
 def test_no_other_code_ends_a_run():
     found = {
         str(path.relative_to(ROOT)): lines
-        for path in ROOT.rglob("*.py")
+        for package in (*ENGINE_PACKAGES, "flow_temporal")
+        for path in (ROOT / package).rglob("*.py")
         if (lines := _final_status_uses(path.read_text()))
     }
 
     # models.py defines the statuses, finalize.py chooses the event for one of them.
-    assert set(found) == {"models.py", "engine/finalize.py"}
+    assert set(found) == {"flow_core/models.py", "flow_core/execution/finalize.py"}
 
 
 @pytest.mark.parametrize(

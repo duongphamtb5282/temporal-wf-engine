@@ -1,8 +1,8 @@
 """Publishing as people do it: an author writes and submits, and a second person approves."""
 
-from rule_engine import lifecycle
-from rule_engine.engine import service
-from rule_engine.errors import InvalidDefinition, PublishError
+from flow_common.errors import InvalidDefinition, PublishError
+from flow_core.authoring import lifecycle
+from flow_core.execution import service
 
 from . import hooks
 

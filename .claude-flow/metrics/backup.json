@@ -1,0 +1,23 @@
+{
+  "timestamp": "2026-12-27T07:04:39.013Z",
+  "backedUp": true,
+  "backups": [
+    {
+      "backedUp": false,
+      "skipped": "no-db",
+      "dbPath": "/Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/memory.db"
+    },
+    {
+      "backedUp": true,
+      "path": "/Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/backups/store-agentdb-memory.db-2026-12-27T07-04-39-007Z.db",
+      "sizeBytes": 442368,
+      "rotatedAway": [],
+      "method": "native-online-backup",
+      "dbPath": "/Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/agentdb-memory.db"
+    }
+  ],
+  "path": "/Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine/.swarm/backups/store-agentdb-memory.db-2026-12-27T07-04-39-007Z.db",
+  "sizeBytes": 442368,
+  "rotatedAway": 0,
+  "method": "native-online-backup"
+}

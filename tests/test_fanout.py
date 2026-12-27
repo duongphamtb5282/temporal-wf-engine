@@ -1,5 +1,5 @@
-from rule_engine.engine.scheduler import process_due
-from rule_engine.models import BranchStatus, FlowBranchRun, FlowStepRun, RunStatus, StepKind
+from flow_core.models import BranchStatus, FlowBranchRun, FlowStepRun, RunStatus, StepKind
+from flow_legacy.scheduler import process_due
 
 from . import actions
 from .fakes import FakeSender, json_response

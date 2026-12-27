@@ -7,12 +7,12 @@ import pytest
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext, override_settings
 
-from rule_engine import tracing
-from rule_engine.engine import service
-from rule_engine.engine.runner import claim_due_runs
-from rule_engine.errors import PublishError
-from rule_engine.models import FlowRun, FlowSignal, FlowStepRun, RunStatus
-from rule_engine.principal import Principal
+from flow_common import tracing
+from flow_common.errors import PublishError
+from flow_common.principal import Principal
+from flow_core.execution import service
+from flow_core.models import FlowRun, FlowSignal, FlowStepRun, RunStatus
+from flow_legacy.runner import claim_due_runs
 
 from .fakes import FakeSender, json_response
 
@@ -339,7 +339,7 @@ def test_trace_endpoint_rejects_a_malformed_id(client, db):
 def test_run_list_pages_by_time(client, connector, make_flow, start, monkeypatch):
     flow = make_flow(_chain(1))
     created = [start(flow, {}) for _ in range(3)]
-    monkeypatch.setattr("rule_engine.authoring.RUN_LIST_LIMIT", 2)
+    monkeypatch.setattr("flow_api.authoring.RUN_LIST_LIMIT", 2)
 
     page = _get(client, "/flows/runs/").json()
     older = _get(client, f"/flows/runs/?before={quote(page['next_before'])}").json()
@@ -368,7 +368,7 @@ def test_run_list_paging_does_not_skip_runs_created_at_the_same_instant(
     created = [start(flow, {}) for _ in range(3)]
     same_instant = created[0].created_at
     FlowRun.objects.filter(pk__in=[run.pk for run in created]).update(created_at=same_instant)
-    monkeypatch.setattr("rule_engine.authoring.RUN_LIST_LIMIT", 1)
+    monkeypatch.setattr("flow_api.authoring.RUN_LIST_LIMIT", 1)
 
     seen = []
     cursor = ""

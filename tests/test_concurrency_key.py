@@ -9,9 +9,10 @@ from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
 from django.test.utils import CaptureQueriesContext
 
-from rule_engine.engine import concurrency, runner, service
-from rule_engine.errors import FlowErrorCode, KeyBusy, PublishError
-from rule_engine.models import FlowRun, KeyState, RunStatus
+from flow_common.errors import FlowErrorCode, KeyBusy, PublishError
+from flow_core.execution import concurrency, service
+from flow_core.models import FlowRun, KeyState, RunStatus
+from flow_legacy import runner
 
 from .fakes import FakeSender, json_response
 from .flows import keyed_flow

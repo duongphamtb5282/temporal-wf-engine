@@ -12,20 +12,15 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 
-from rule_engine import audit, clock, conf, runtime
-from rule_engine.engine import finalize, no_return, runner, service, undo
-from rule_engine.engine.delivery import Delivery, Message, deliver
-from rule_engine.engine.receipts import ReceiptKey
-from rule_engine.engine.scheduler import process_due
-from rule_engine.errors import (
-    InvalidInput,
-    InvalidSignal,
-    NotCancellable,
-    Overloaded,
-    PublishError,
-)
-from rule_engine.hashing import canonical_hash
-from rule_engine.models import (
+from flow_common import clock, conf
+from flow_common.errors import InvalidInput, InvalidSignal, NotCancellable, Overloaded, PublishError
+from flow_common.hashing import canonical_hash
+from flow_core.audit import seal as audit
+from flow_core.domain.schema.definition import parse_definition
+from flow_core.execution import finalize, no_return, runtime, service, undo
+from flow_core.execution.delivery import Delivery, Message, deliver
+from flow_core.execution.receipts import ReceiptKey
+from flow_core.models import (
     ControlAction,
     Flow,
     FlowChangeAction,
@@ -40,7 +35,8 @@ from rule_engine.models import (
     StepKind,
     StepReceipt,
 )
-from rule_engine.schema.definition import parse_definition
+from flow_legacy import runner
+from flow_legacy.scheduler import process_due
 
 from .flows import NOT_UNDONE, keyed_flow
 from .hooks import OPERATOR
@@ -334,7 +330,7 @@ def test_caller_gets_the_run_if_the_acknowledgement_cannot_be_saved(
 ):
     flow = make_remote_flow(SIGNALLED)
 
-    monkeypatch.setattr("rule_engine.engine.delivery.clock", BrokenClock)
+    monkeypatch.setattr("flow_core.execution.delivery.clock", BrokenClock)
 
     run = start(flow)
 

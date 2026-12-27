@@ -6,10 +6,11 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext, override_settings
 
-from rule_engine import clock, outbox, tracing
-from rule_engine.engine.scheduler import process_due
-from rule_engine.errors import PublishError
-from rule_engine.models import FlowOutbox, OutboxStatus, RunStatus
+from flow_common import clock, tracing
+from flow_common.errors import PublishError
+from flow_core.models import FlowOutbox, OutboxStatus, RunStatus
+from flow_integrations import outbox
+from flow_legacy.scheduler import process_due
 
 from . import hooks
 
@@ -279,7 +280,9 @@ def test_outbox_list_does_not_return_another_scope(client, make_flow, start):
     outbox.deliver_due()
 
     with override_settings(RULE_ENGINE_SCOPE_RESOLVER="tests.hooks.other_scope"):
-        response = client.get("/flows/outbox/?status=DEAD", headers={"Authorization": "Bearer staff"})
+        response = client.get(
+            "/flows/outbox/?status=DEAD", headers={"Authorization": "Bearer staff"}
+        )
 
     assert response.status_code == 200
     assert response.json()["messages"] == []

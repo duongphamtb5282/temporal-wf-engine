@@ -1,8 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from rule_engine.models import FlowRun, FlowSecret, RunStatus
-from rule_engine.schema.definition import parse_definition
+from flow_core.domain.schema.definition import parse_definition
+from flow_core.models import FlowRun, FlowSecret, RunStatus
 
 from . import actions
 from .fakes import FakeSender, json_response

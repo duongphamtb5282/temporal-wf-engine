@@ -8,11 +8,11 @@ from typing import Any
 
 from temporalio import workflow
 
-from rule_engine.errors import ErrorCategory
-from rule_engine.schema.definition import Join, RetryPolicy
-from rule_engine.semantics import steps
-from rule_engine.semantics.joins import JoinCounts, evaluate_join
-from rule_engine.semantics.retry import Outcome, decide_retry
+from flow_common.errors import ErrorCategory
+from flow_core.domain.schema.definition import Join, RetryPolicy
+from flow_core.domain.semantics import steps
+from flow_core.domain.semantics.joins import JoinCounts, evaluate_join
+from flow_core.domain.semantics.retry import Outcome, decide_retry
 
 
 class Middle:

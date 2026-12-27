@@ -5,10 +5,10 @@ import json
 import pytest
 from django.test.utils import override_settings
 
-from rule_engine.engine import service
-from rule_engine.errors import FlowErrorCode, NotCancellable, Overloaded, PermissionDenied
-from rule_engine.models import ControlAction, FlowControlEvent, FlowRun, RunStatus
-from rule_engine.principal import Principal
+from flow_common.errors import FlowErrorCode, NotCancellable, Overloaded, PermissionDenied
+from flow_common.principal import Principal
+from flow_core.execution import service
+from flow_core.models import ControlAction, FlowControlEvent, FlowRun, RunStatus
 
 from . import actions
 

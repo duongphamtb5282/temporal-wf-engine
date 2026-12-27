@@ -6,6 +6,8 @@ from pathlib import Path
 
 # As an attribute, an imported name or the text in ``getattr(x, "now")``. The modules are here
 # because allowed modules import them too: ``dataclasses.sys`` is ``sys``.
+# The packages of the engine. ``flow_temporal`` is not one of them: the engine never imports it.
+ENGINE_PACKAGES = ("flow_common", "flow_core", "flow_integrations", "flow_api", "flow_legacy")
 IMPURE_MEMBERS = {"now", "utcnow", "today", "localtime", "formatdate", "make_msgid"}
 IMPURE_MEMBERS |= {"sys", "os", "io", "time", "random", "socket", "builtins", "__import__"}
 IMPURE_BUILTINS = {"__import__", "__builtins__", "eval", "exec", "compile", "open"}
@@ -74,6 +76,10 @@ def modules_in(package: str, root: Path) -> list[str]:
     files = sorted((root / package.replace(".", "/")).rglob("*.py"))
     names = [".".join(file.relative_to(root).with_suffix("").parts) for file in files]
     return [name.removesuffix(".__init__") for name in names]
+
+
+def engine_modules(root: Path) -> list[str]:
+    return [module for package in ENGINE_PACKAGES for module in modules_in(package, root)]
 
 
 def _inside(module: str, packages: Iterable[str]) -> bool:

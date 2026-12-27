@@ -6,9 +6,9 @@ from datetime import timedelta
 import pytest
 from django.db import connection
 
-from rule_engine import clock
-from rule_engine.engine.runner import run_due_q
-from rule_engine.models import FlowRun, RunStatus
+from flow_common import clock
+from flow_core.models import FlowRun, RunStatus
+from flow_legacy.runner import run_due_q
 
 TOTAL = 200_000
 WAITING = 2_000

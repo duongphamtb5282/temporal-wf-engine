@@ -11,10 +11,8 @@ from django.core.management import call_command
 from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 
-from rule_engine import clock, events
-from rule_engine.engine import concurrency, finalize, runner, service
-from rule_engine.engine.scheduler import process_due
-from rule_engine.errors import (
+from flow_common import clock, events
+from flow_common.errors import (
     FlowErrorCode,
     FlowNotFound,
     KeyBusy,
@@ -23,7 +21,8 @@ from rule_engine.errors import (
     NotCancellable,
     PermissionDenied,
 )
-from rule_engine.models import (
+from flow_core.execution import concurrency, finalize, service
+from flow_core.models import (
     ControlAction,
     FlowControlEvent,
     FlowRun,
@@ -33,6 +32,8 @@ from rule_engine.models import (
     KeyState,
     RunStatus,
 )
+from flow_legacy import runner
+from flow_legacy.scheduler import process_due
 
 from . import actions
 from .fakes import FakeSender, HttpTimeout, json_response

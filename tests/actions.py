@@ -1,9 +1,9 @@
 from pydantic import BaseModel
 
-from rule_engine.errors import ActionError, ErrorCategory
-from rule_engine.models import FlowSecret
-from rule_engine.registry import action, register_methods
-from rule_engine.semantics import steps
+from flow_common.errors import ActionError, ErrorCategory
+from flow_core.domain.semantics import steps
+from flow_core.models import FlowSecret
+from flow_integrations.registry import action, register_methods
 
 CALLS: list = []
 

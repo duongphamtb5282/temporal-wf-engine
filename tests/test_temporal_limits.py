@@ -2,9 +2,9 @@
 
 import pytest
 
-from rule_engine.registry import _REGISTRY, action
-from rule_engine.schema.definition import parse_definition
-from rule_engine_temporal.limits import unsupported
+from flow_core.domain.schema.definition import parse_definition
+from flow_integrations.registry import _REGISTRY, action
+from flow_temporal.limits import unsupported
 
 LONGER = "Let another system do longer work and answer with a signal."
 END = {"type": "end", "outcome": "ok"}

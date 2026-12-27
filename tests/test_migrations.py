@@ -7,11 +7,12 @@ import pytest
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, connection, transaction
 
-from rule_engine import lifecycle
-from rule_engine.engine import service
-from rule_engine.errors import FlowInactive
-from rule_engine.hashing import canonical_hash
-from rule_engine.models import (
+from flow_common.errors import FlowInactive
+from flow_common.hashing import canonical_hash
+from flow_common.principal import Principal
+from flow_core.authoring import lifecycle
+from flow_core.execution import service
+from flow_core.models import (
     ApprovalBasis,
     Flow,
     FlowApproval,
@@ -19,7 +20,6 @@ from rule_engine.models import (
     RunStatus,
     VersionStatus,
 )
-from rule_engine.principal import Principal
 
 from .migrations_helper import migrate_to, migrate_to_latest, tables_as_of
 
@@ -29,7 +29,7 @@ BEFORE_SEMANTICS_VERSION = "0006_connector_require_auth"
 SIMPLE = {"start": "e", "steps": {"e": {"type": "end", "outcome": "ok"}}}
 ANNA = Principal(kind="user", id="anna")
 
-migration = importlib.import_module("rule_engine.migrations.0023_approve_existing_versions")
+migration = importlib.import_module("flow_core.migrations.0023_approve_existing_versions")
 
 
 def _publish(flow):

@@ -14,6 +14,15 @@ TMP-00 contracts ─┬─ TMP-01 port, rows, service ──────┬─ T
 
 **Change on 2026-12-27:** the user wants Temporal as the only runtime ([ADR 0058](../adr/0058-temporal-is-the-only-runtime.md)). TMP-01 to TMP-10 stay as they are. TMP-11 and TMP-12 are new and come last, because TMP-08 needs the Postgres runner to compare with.
 
+**Change on 2026-12-27 (layout):** at the user's request the packages `rule_engine` and `rule_engine_temporal` were replaced by root packages: `flow_common` (conf, clock, errors, principal, hashing, tracing, events), `flow_core` (the Django app, label still `rule_engine`: models, migrations, commands, `domain/`, `execution/`, `authoring/`, `audit/`), `flow_integrations` (http, registry, secrets, outbox), `flow_api` (views, urls, admin), `flow_temporal` (was `rule_engine_temporal`) and `flow_legacy` (runner, fanout, scheduler, dispatch, Celery). See Layout in the README. Paths in this plan and in the design documents written before that day name the old modules: `engine/*` is now `flow_core/execution/*` (runner, fanout and scheduler are in `flow_legacy/`), `semantics/` and `schema/` are under `flow_core/domain/`, `runtime.py` is `flow_core/execution/runtime.py`, and the structural seed's `rule_engine_temporal/` is `flow_temporal/`. The import shims `conditions.py`, `expressions.py` and `paths.py` are gone. TMP-12 removes `flow_legacy/`.
+
+## Status
+
+- TMP-00 to TMP-03: done.
+- TMP-04: done on 2026-12-27, not committed yet. Two independent reviews; the second passed, and the user approved it in the gate. Follow-ups (low): an undo by a request is not blocked after `resolve_step`; the lock test covers only `run_action`, `resolve_step` and `finalize_run`; the second span export of a repeated `finalize_run` is untested; the principal loader runs while the run is held; a repeated undo by an action reports no duration. The `SCOPE_CONTEXT` startup check belongs to TMP-07. The workflow (TMP-05) must send `WaitCall.credited_seconds` and `ResolveCall.kind`.
+- TMP-05 to TMP-12: open.
+- Known flaky tests, not caused by this plan: `test_audit_anchor::test_transaction_older_than_the_allowed_clock_difference_is_no_false_alarm` (process clock against the Postgres clock in Docker; failed alone on an untouched export of HEAD, passed alone for a reviewer) and `test_runtime::test_claim_reads_only_indexes_without_runs_of_other_runtimes` (depends on the query plan, so on the order of the tests; passes alone).
+
 ## Settled readings
 
 - R1. Rows of `FlowControlEvent` are append-only and anchored, so the acknowledgement of a cancel is on the run: `FlowRun.cancel_ack_at`.
@@ -42,7 +51,7 @@ risk: high (migration). Depends on TMP-00.
 #### TMP-02 One attempt of one step, shared by all runtimes
 risk: medium. Depends on TMP-00.
 - AC1 The effect of a step (action, request with receipts and `confirm`, message, detached child, one round of undo) is in code that knows no cursor, claim epoch or step row. The runtime passes in how it proves that it owns the run.
-- AC2 `runner.py` uses it. All existing tests pass unchanged, except where a test names a module or logger that moved. (Exception added on 2026-12-27 after the first review: one test names the logger, which is now `rule_engine.engine.attempts`. The old name goes away with the runner in TMP-12.)
+- AC2 `runner.py` uses it. All existing tests pass unchanged, except where a test names a module or logger that moved. (Exception added on 2026-12-27 after the first review: one test names the logger, which is now `flow_core.execution.attempts`. The old name goes away with the runner in TMP-12.)
 - AC3 `finalize` can end a run with a given list of steps and branches, instead of collecting rows, and adds signals and controls itself.
 - AC4 For `semantics_version` 2 a signal saved after the deadline of the wait does not count (ADR 0054, decision 3). Version 1 accepts it as before.
 

@@ -23,7 +23,7 @@ dev = [
   "psycopg[binary]>=3.1", "pytest>=8", "pytest-django>=4.8", "ruff>=0.5", "temporalio>=1.38"]
 
 [tool.setuptools.packages.find]
-include = ["rule_engine*"]
+include = ["flow_*"]
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "tests.settings"
@@ -32,7 +32,7 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
-extend-exclude = ["documents", "rule_engine/migrations"]
+extend-exclude = ["documents", "flow_core/migrations"]
 line-length = 100
 target-version = "py311"
 

@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from rule_engine.models import FlowRun, FlowStepRun
+from flow_core.models import FlowRun, FlowStepRun
 
 from .fakes import FakeSender, json_response
 

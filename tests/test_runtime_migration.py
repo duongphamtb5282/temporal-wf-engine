@@ -5,8 +5,8 @@ from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.recorder import MigrationRecorder
 
-from rule_engine import clock
-from rule_engine.models import (
+from flow_common import clock
+from flow_core.models import (
     Flow,
     FlowRun,
     FlowSignal,

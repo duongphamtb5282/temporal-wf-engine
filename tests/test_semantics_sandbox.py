@@ -12,7 +12,7 @@ from pathlib import Path
 from temporalio.client import WorkflowHistory
 from temporalio.worker import Replayer
 
-from .import_scan import imports_of, modules_in
+from .import_scan import engine_modules, imports_of
 from .sandbox_flow import Decisions, Random, decisions
 
 ROOT = Path(__file__).parent.parent
@@ -102,9 +102,9 @@ def test_temporal_is_an_optional_dependency_only():
 
 
 def test_no_module_imports_temporal():
-    modules = modules_in("rule_engine", ROOT)
+    modules = engine_modules(ROOT)
 
-    assert "rule_engine.engine.runner" in modules
+    assert "flow_legacy.runner" in modules
     assert [
         (module, name)
         for module in modules
@@ -127,7 +127,7 @@ for module in sys.argv[1:]:
 print([name for name in sys.modules if name.split(".")[0] == "temporalio"])
 """
     result = subprocess.run(
-        [sys.executable, "-c", code, *modules_in("rule_engine", ROOT)],
+        [sys.executable, "-c", code, *engine_modules(ROOT)],
         capture_output=True,
         text=True,
         cwd=ROOT,

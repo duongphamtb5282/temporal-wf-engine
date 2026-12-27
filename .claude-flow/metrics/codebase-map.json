@@ -1,0 +1,11 @@
+{
+  "timestamp": "2026-12-27T07:54:39.094Z",
+  "projectRoot": "/Users/duong.pham/Downloads/projects/local_src/temporal-wf-engine",
+  "structure": {
+    "hasPackageJson": false,
+    "hasTsConfig": false,
+    "hasClaudeConfig": false,
+    "hasClaudeFlow": true
+  },
+  "scannedAt": 1798358079094
+}

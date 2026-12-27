@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from rule_engine.engine import service
-from rule_engine.errors import BreakingChangeError, PublishError
-from rule_engine.models import FlowVersion, RunStatus, VersionStatus
-from rule_engine.semantics import versions
+from flow_common.errors import BreakingChangeError, PublishError
+from flow_core.domain.semantics import versions
+from flow_core.execution import service
+from flow_core.models import FlowVersion, RunStatus, VersionStatus
 
 from .flows import NOT_UNDONE
 

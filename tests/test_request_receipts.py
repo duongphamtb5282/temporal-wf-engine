@@ -6,12 +6,12 @@ import pytest
 from django.core.management import call_command
 from django.db import connection
 
-from rule_engine.engine import runner
-from rule_engine.errors import ErrorCategory
-from rule_engine.http import request_step
-from rule_engine.http.sender import HttpError
-from rule_engine.models import FlowRun, ReceiptState, RunStatus, StepReceipt, StepStatus
-from rule_engine.semantics.effects import changes_something
+from flow_common.errors import ErrorCategory
+from flow_core.domain.semantics.effects import changes_something
+from flow_core.models import FlowRun, ReceiptState, RunStatus, StepReceipt, StepStatus
+from flow_integrations.http import request_step
+from flow_integrations.http.sender import HttpError
+from flow_legacy import runner
 
 from .conftest import WorkerDied
 from .fakes import FakeSender, HttpNetworkError, HttpTimeout, json_response

@@ -1,4 +1,4 @@
-"""Temporal is reached only through ``rule_engine_temporal``, and connected to only in its
+"""Temporal is reached only through ``flow_temporal``, and connected to only in its
 ``client.py`` (AD-39)."""
 
 import subprocess
@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from .import_scan import imports_of, modules_in, names_used
+from .import_scan import engine_modules, imports_of, modules_in, names_used
 
 ROOT = Path(__file__).parent.parent
-PACKAGE = "rule_engine_temporal"
+PACKAGE = "flow_temporal"
 # The modules that are written against the SDK. All others use the runtime port. Think twice
 # before you add one.
 MAY_IMPORT_THE_SDK = {
@@ -73,7 +73,7 @@ def test_the_check_finds_a_wrong_use(tmp_path, module, code, found):
 def test_the_engine_does_not_know_the_package():
     assert [
         (module, name)
-        for module in modules_in("rule_engine", ROOT)
+        for module in engine_modules(ROOT)
         for name in imports_of(module, ROOT)
         if is_part_of(name, PACKAGE)
     ] == []

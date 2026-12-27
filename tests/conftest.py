@@ -5,12 +5,12 @@ from urllib.parse import urlsplit
 import pytest
 from django.core.cache import cache
 
-from rule_engine import clock, runtime
-from rule_engine.engine import service
-from rule_engine.engine.scheduler import run_until_idle
-from rule_engine.models import FlowVersion
-from rule_engine.principal import Principal
-from rule_engine.secrets import set_secret
+from flow_common import clock
+from flow_common.principal import Principal
+from flow_core.execution import runtime, service
+from flow_core.models import FlowVersion
+from flow_integrations.secrets import set_secret
+from flow_legacy.scheduler import run_until_idle
 
 from . import actions
 from .fakes import FakeSender

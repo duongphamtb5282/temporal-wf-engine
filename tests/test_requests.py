@@ -2,10 +2,10 @@ import json
 
 import pytest
 
-from rule_engine.engine import service
-from rule_engine.errors import PublishError
-from rule_engine.models import FlowStepRun, RunStatus, StepStatus
-from rule_engine.secrets import set_secret
+from flow_common.errors import PublishError
+from flow_core.execution import service
+from flow_core.models import FlowStepRun, RunStatus, StepStatus
+from flow_integrations.secrets import set_secret
 
 from .fakes import FakeSender, HttpNetworkError, HttpTimeout, json_response
 

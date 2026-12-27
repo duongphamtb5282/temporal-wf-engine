@@ -5,9 +5,9 @@ from typing import get_args
 
 import pytest
 
-from rule_engine.diff import Area, Change, ChangeKind, compare
-from rule_engine.hashing import canonical_hash
-from rule_engine.schema.definition import Step, parse_definition
+from flow_common.hashing import canonical_hash
+from flow_core.authoring.diff import Area, Change, ChangeKind, compare
+from flow_core.domain.schema.definition import Step, parse_definition
 
 PERMISSIONS = {"stock.reserve": None, "stock.release": "stock.write", "stock.audit": "stock.read"}
 RELEASE = {"type": "action", "action": "stock.release", "with": {"id": "$.vars.id"}}

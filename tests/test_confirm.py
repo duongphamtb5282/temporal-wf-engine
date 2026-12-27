@@ -8,9 +8,11 @@ from urllib.parse import urlsplit
 import pytest
 from pydantic import ValidationError
 
-from rule_engine.engine import service
-from rule_engine.errors import PublishError
-from rule_engine.models import (
+from flow_common.errors import PublishError
+from flow_core.domain.schema.definition import parse_definition
+from flow_core.domain.semantics import versions
+from flow_core.execution import service
+from flow_core.models import (
     FlowApproval,
     FlowRun,
     FlowVersion,
@@ -19,8 +21,6 @@ from rule_engine.models import (
     StepKind,
     StepStatus,
 )
-from rule_engine.schema.definition import parse_definition
-from rule_engine.semantics import versions
 
 from .conftest import WorkerDied
 from .fakes import FakeSender, HttpTimeout, json_response
@@ -223,7 +223,7 @@ def test_result_that_is_ready_by_now_is_a_success(connector, run_flow):
 def test_question_leaves_a_line_in_the_log(connector, run_flow, caplog):
     _answers(charge=[TIMEOUT], confirm=[ABSENT])
 
-    with caplog.at_level("INFO", logger="rule_engine.engine.attempts"):
+    with caplog.at_level("INFO", logger="flow_core.execution.attempts"):
         run = run_flow(_flow())
 
     asked = [line for line in caplog.messages if "confirm" in line]

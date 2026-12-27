@@ -9,9 +9,8 @@ import pytest
 from django.contrib.auth.models import User
 from django.db import connection, connections, transaction
 
-from rule_engine import clock, lifecycle
-from rule_engine.engine import service
-from rule_engine.errors import (
+from flow_common import clock
+from flow_common.errors import (
     AlreadySubmitted,
     FlowErrorCode,
     FlowNotFound,
@@ -20,8 +19,12 @@ from rule_engine.errors import (
     PermissionDenied,
     VersionChanged,
 )
-from rule_engine.hashing import canonical_hash
-from rule_engine.models import (
+from flow_common.hashing import canonical_hash
+from flow_common.principal import SYSTEM, Principal
+from flow_core.authoring import lifecycle
+from flow_core.domain.semantics import versions
+from flow_core.execution import service
+from flow_core.models import (
     Flow,
     FlowChangeAction,
     FlowChangeEvent,
@@ -29,8 +32,6 @@ from rule_engine.models import (
     FlowVersion,
     VersionStatus,
 )
-from rule_engine.principal import SYSTEM, Principal
-from rule_engine.semantics import versions
 
 from . import hooks
 from .flows import NOT_UNDONE

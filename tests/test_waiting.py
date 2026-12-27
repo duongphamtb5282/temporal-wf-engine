@@ -2,13 +2,13 @@ from datetime import timedelta
 
 import pytest
 
-from rule_engine import clock
-from rule_engine.engine import service
-from rule_engine.engine.runner import Cursor, StaleClaim, _claim_run, _fenced, advance_run
-from rule_engine.errors import InvalidInput, InvalidSignal, PermissionDenied
-from rule_engine.models import FlowRun, FlowSignal, RunStatus
-from rule_engine.principal import Principal
-from rule_engine.schema.definition import parse_definition
+from flow_common import clock
+from flow_common.errors import InvalidInput, InvalidSignal, PermissionDenied
+from flow_common.principal import Principal
+from flow_core.domain.schema.definition import parse_definition
+from flow_core.execution import service
+from flow_core.models import FlowRun, FlowSignal, RunStatus
+from flow_legacy.runner import Cursor, StaleClaim, _claim_run, _fenced, advance_run
 
 APPROVER = Principal(kind="user", id="9", permissions=frozenset({"flows.approve"}))
 

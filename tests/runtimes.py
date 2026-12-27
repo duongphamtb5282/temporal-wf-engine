@@ -1,7 +1,7 @@
 """A runtime that only remembers what it was told. The fixture ``remote`` puts it in place."""
 
-from rule_engine.runtime import RunState
-from rule_engine.semantics.trail import Trail
+from flow_core.domain.semantics.trail import Trail
+from flow_core.execution.runtime import RunState
 
 REMOTE = "temporal:eu-1"
 
@@ -9,7 +9,7 @@ REMOTE = "temporal:eu-1"
 class FakeRuntime:
     """``calls`` has the method and the key of the row of each call, also of those that fail.
 
-    Set ``error`` to one of the errors in ``rule_engine.runtime``, and every call raises it until it
+    Set ``error`` to one of the errors in ``flow_core.execution.runtime``, and every call raises it until it
     is ``None`` again. ``reasons`` is what ``unsupported`` answers. ``closed`` has the keys of the
     runs that ``is_open`` does not find."""
 

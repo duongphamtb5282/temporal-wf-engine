@@ -1,4 +1,4 @@
-from rule_engine.principal import Principal
+from flow_common.principal import Principal
 
 STAFF = Principal(
     kind="user", id="1", permissions=frozenset({"flows.run", "flows.signal", "rule_engine.author"})
@@ -60,7 +60,7 @@ FAILURES: list = []
 
 def message_publisher(message):
     """Records messages; fails with the queued errors first, in order."""
-    from rule_engine.errors import DeliveryError
+    from flow_common.errors import DeliveryError
 
     if FAILURES:
         retryable = FAILURES.pop(0)

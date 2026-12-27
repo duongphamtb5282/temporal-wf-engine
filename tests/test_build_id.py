@@ -9,18 +9,13 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test.utils import CaptureQueriesContext
 
-from rule_engine import audit, clock, conf
-from rule_engine.engine import runner, service
-from rule_engine.models import (
-    FlowAudit,
-    FlowRun,
-    FlowStepRun,
-    ReceiptState,
-    RunStatus,
-    StepReceipt,
-)
-from rule_engine.semantics import trail
-from rule_engine.semantics.trail import Step, Trail
+from flow_common import clock, conf
+from flow_core.audit import seal as audit
+from flow_core.domain.semantics import trail
+from flow_core.domain.semantics.trail import Step, Trail
+from flow_core.execution import service
+from flow_core.models import FlowAudit, FlowRun, FlowStepRun, ReceiptState, RunStatus, StepReceipt
+from flow_legacy import runner
 
 from .conftest import WorkerDied
 from .fakes import FakeSender, json_response

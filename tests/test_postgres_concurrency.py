@@ -3,9 +3,9 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from django.db import connection, connections
 
-from rule_engine.engine.runner import _claim_run, advance_branch
-from rule_engine.engine.scheduler import process_due, run_until_idle
-from rule_engine.models import BranchStatus, FlowBranchRun, FlowRun, RunStatus
+from flow_core.models import BranchStatus, FlowBranchRun, FlowRun, RunStatus
+from flow_legacy.runner import _claim_run, advance_branch
+from flow_legacy.scheduler import process_due, run_until_idle
 
 from .fakes import FakeSender, json_response
 

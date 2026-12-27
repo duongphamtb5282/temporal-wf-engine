@@ -12,10 +12,10 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from rule_engine import audit
-from rule_engine.engine.scheduler import process_due
-from rule_engine.models import FlowRun, FlowStepRun
-from rule_engine.schema.definition import parse_definition
+from flow_core.audit import seal as audit
+from flow_core.domain.schema.definition import parse_definition
+from flow_core.models import FlowRun, FlowStepRun
+from flow_legacy.scheduler import process_due
 
 from .test_audit_trail import reference_flow
 

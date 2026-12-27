@@ -12,10 +12,10 @@ from temporalio.api.failure.v1 import Failure
 from temporalio.converter import ActivitySerializationContext, WorkflowSerializationContext
 from temporalio.exceptions import ApplicationError
 
-from rule_engine.runtime import RuntimeMisconfigured
-from rule_engine_temporal import codec, conf
-from rule_engine_temporal.codec import CodecError, EncryptionCodec, data_converter, key_id
-from rule_engine_temporal.messages import StepFailure
+from flow_core.execution.runtime import RuntimeMisconfigured
+from flow_temporal import codec, conf
+from flow_temporal.codec import CodecError, EncryptionCodec, data_converter, key_id
+from flow_temporal.messages import StepFailure
 
 KEY = bytes(range(32))
 NEW_KEY = bytes(range(32, 64))

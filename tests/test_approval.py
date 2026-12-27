@@ -5,17 +5,19 @@ import json
 import pytest
 from django.db import IntegrityError, connection, transaction
 
-from rule_engine import clock, lifecycle
-from rule_engine.engine import service
-from rule_engine.errors import (
+from flow_common import clock
+from flow_common.errors import (
     ApprovalRequired,
     FlowErrorCode,
     NotSubmitted,
     PermissionDenied,
     SelfApproval,
 )
-from rule_engine.hashing import canonical_hash
-from rule_engine.models import (
+from flow_common.hashing import canonical_hash
+from flow_common.principal import SYSTEM, Principal
+from flow_core.authoring import lifecycle
+from flow_core.execution import service
+from flow_core.models import (
     ApprovalBasis,
     Flow,
     FlowApproval,
@@ -25,7 +27,6 @@ from rule_engine.models import (
     FlowVersion,
     VersionStatus,
 )
-from rule_engine.principal import SYSTEM, Principal
 
 from .hooks import APPROVER, AUTHOR_AND_APPROVER, SECOND_AUTHOR, STAFF
 from .migrations_helper import migrate_to, migrate_to_latest, tables_as_of

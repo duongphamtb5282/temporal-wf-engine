@@ -2,8 +2,8 @@
 
 import pytest
 
-from rule_engine.engine import service
-from rule_engine.models import FlowRun, FlowSignal, RunStatus
+from flow_core.execution import service
+from flow_core.models import FlowRun, FlowSignal, RunStatus
 
 from .conftest import PRINCIPAL
 

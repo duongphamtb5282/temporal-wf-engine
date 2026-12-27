@@ -20,9 +20,11 @@ from django.core.management.base import CommandError
 from django.db import connection, connections, transaction
 from django.test.utils import CaptureQueriesContext, override_settings
 
-from rule_engine import anchors, audit, clock, partitions
-from rule_engine.engine import service
-from rule_engine.models import (
+from flow_common import clock
+from flow_core.audit import anchors, partitions
+from flow_core.audit import seal as audit
+from flow_core.execution import service
+from flow_core.models import (
     ApprovalBasis,
     AuditAnchor,
     FlowAudit,

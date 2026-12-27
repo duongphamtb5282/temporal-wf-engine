@@ -2,9 +2,17 @@ from decimal import Decimal
 
 import pytest
 
-from rule_engine.conditions import ConditionError, evaluate_condition, validate_condition
-from rule_engine.expressions import ExpressionError, evaluate_expression, validate_expression
-from rule_engine.paths import ReferenceMissing, resolve_structure
+from flow_core.domain.semantics.conditions import (
+    ConditionError,
+    evaluate_condition,
+    validate_condition,
+)
+from flow_core.domain.semantics.expressions import (
+    ExpressionError,
+    evaluate_expression,
+    validate_expression,
+)
+from flow_core.domain.semantics.paths import ReferenceMissing, resolve_structure
 
 
 def test_expression_uses_decimal_math():

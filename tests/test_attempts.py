@@ -11,14 +11,16 @@ from datetime import timedelta
 import pytest
 from django.db import connection, transaction
 
-from rule_engine import clock, conf
-from rule_engine.engine import attempts
-from rule_engine.engine.attempts import Attempt, StepOutcome, UndoOutcome
-from rule_engine.engine.finalize import StaleClaim
-from rule_engine.engine.no_return import CancelledInTime
-from rule_engine.engine.undo import Effect, Undo
-from rule_engine.errors import ErrorCategory, Failure
-from rule_engine.models import (
+from flow_common import clock, conf
+from flow_common.errors import ErrorCategory, Failure
+from flow_common.principal import Principal
+from flow_core.domain.schema.definition import parse_definition
+from flow_core.execution import attempts
+from flow_core.execution.attempts import Attempt, StepOutcome, UndoOutcome
+from flow_core.execution.finalize import StaleClaim
+from flow_core.execution.no_return import CancelledInTime
+from flow_core.execution.undo import Effect, Undo
+from flow_core.models import (
     FlowOutbox,
     FlowRun,
     FlowSecret,
@@ -28,8 +30,6 @@ from rule_engine.models import (
     StepReceipt,
     StepStatus,
 )
-from rule_engine.principal import Principal
-from rule_engine.schema.definition import parse_definition
 
 from .fakes import FakeSender, HttpNetworkError, HttpTimeout, json_response
 

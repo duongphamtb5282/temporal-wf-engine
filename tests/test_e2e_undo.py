@@ -8,7 +8,7 @@ import pytest
 import requests
 from django.core.management import call_command
 
-from rule_engine.engine import service
+from flow_core.execution import service
 
 AUTHOR = {"Authorization": "Bearer staff"}
 APPROVER = {"Authorization": "Bearer approver"}
@@ -104,7 +104,7 @@ FLOW = {
 
 
 def test_order_that_cannot_be_shipped_is_undone(live_server, settings, shop):
-    settings.RULE_ENGINE_HTTP_SENDER = "rule_engine.http.sender.RequestsSender"
+    settings.RULE_ENGINE_HTTP_SENDER = "flow_integrations.http.sender.RequestsSender"
     service.save_connector(
         "acme",
         "shop",

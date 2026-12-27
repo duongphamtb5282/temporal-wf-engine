@@ -11,13 +11,15 @@ from django.db import IntegrityError, connection, connections
 from django.test.utils import CaptureQueriesContext
 from pydantic import BaseModel
 
-from rule_engine import audit, clock, conf
-from rule_engine.engine import finalize, runner, service
-from rule_engine.errors import ActionError
-from rule_engine.models import FlowAudit, FlowBranchRun, FlowRun, RunStatus
-from rule_engine.registry import action
-from rule_engine.semantics import trail
-from rule_engine.semantics.trail import Branch, Control, Signal, Step, Trail
+from flow_common import clock, conf
+from flow_common.errors import ActionError
+from flow_core.audit import seal as audit
+from flow_core.domain.semantics import trail
+from flow_core.domain.semantics.trail import Branch, Control, Signal, Step, Trail
+from flow_core.execution import finalize, service
+from flow_core.models import FlowAudit, FlowBranchRun, FlowRun, RunStatus
+from flow_integrations.registry import action
+from flow_legacy import runner
 
 from . import hooks
 from .conftest import PRINCIPAL

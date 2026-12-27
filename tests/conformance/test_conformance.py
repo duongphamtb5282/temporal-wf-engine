@@ -6,8 +6,8 @@ from typing import Any, get_args
 
 import pytest
 
-from rule_engine.schema.definition import Join, Step, parse_definition
-from rule_engine.semantics import versions
+from flow_core.domain.schema.definition import Join, Step, parse_definition
+from flow_core.domain.semantics import versions
 
 from .harness import RUNTIMES, Result, assert_same
 from .scenarios import SCENARIOS

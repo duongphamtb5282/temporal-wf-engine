@@ -1,0 +1,101 @@
+{
+  "task": "TMP-04",
+  "agent": "nexus-engineer",
+  "phase": "BUILD",
+  "status": "complete",
+  "artifacts": [
+    "flow_temporal/activities.py",
+    "flow_temporal/messages.py",
+    "flow_core/execution/finalize.py",
+    "flow_common/principal.py",
+    "flow_legacy/runner.py",
+    "flow_common/conf.py",
+    "tests/test_temporal_activities.py",
+    "documents/generated/tasks/temporal-plan.md",
+    "documents/generated/loops/tmp-04-activities-review.md"
+  ],
+  "metrics": {
+    "activities": 9,
+    "tests_added": 46,
+    "suite_passed_after": 2006,
+    "suite_failed_after_flaky_preexisting": 1,
+    "review_rounds": 2,
+    "findings_round1_high": 2,
+    "findings_round1_medium": 5,
+    "findings_round1_low": 2,
+    "findings_round2_high": 0,
+    "findings_round2_medium": 0,
+    "findings_round2_low": 6
+  },
+  "effort": {
+    "files_read": 40,
+    "files_written": 9,
+    "tool_calls": 75
+  },
+  "loops": [
+    {
+      "id": "tmp-04-activities-review",
+      "iterations": 2,
+      "ratchet": "high findings 2->0; tests 1960->2006 passed",
+      "exit": "converged"
+    }
+  ],
+  "skills_loaded": {
+    "profile": "developer",
+    "loaded": [
+      "protocol:boundary-safety",
+      "protocol:loop-protocol",
+      "protocol:receipt-protocol",
+      "nexus-build",
+      "nexus-agent-dev",
+      "nexus-checkpoint-preview",
+      "test-driven-development",
+      "django-expert",
+      "django-celery-expert",
+      "python-pro",
+      "temporal-golang-pro",
+      "temporal-python-pro"
+    ],
+    "cited": [
+      "test-driven-development",
+      "protocol:receipt-protocol",
+      "protocol:loop-protocol"
+    ]
+  },
+  "evaluation": {
+    "task_id": "49ebc7cf-a7d1-4993-a6bb-589603f60a78",
+    "decision": "COMPLETE",
+    "peer_verdict": "pass",
+    "approval": {
+      "status": "approved",
+      "decided_by": "Duong Pham"
+    },
+    "previous_submission": {
+      "task_id": "e9e27e87-d3ee-4029-b5fe-f6ea726227ac",
+      "decision": "DLQ",
+      "peer_verdict": "fail"
+    }
+  },
+  "cost": {
+    "model": "claude-opus-5-5 (set by the harness for this session; policy active_model is haiku, no switch was made)",
+    "reviewer_model": "inherited from the session (no model override passed)",
+    "tokens": "I don't know: the session does not expose its own token count. Reviewer subagents used about 126k and 114k tokens."
+  },
+  "commit": {
+    "made": false,
+    "reason": "standing rule: never change git state",
+    "suggested_message": "TMP-04: activities of the Temporal runtime, with receipts, owner checks and check_wait"
+  },
+  "follow_ups": [
+    "Undo by a request is not blocked after resolve_step(kind=COMPENSATION)",
+    "Lock test covers run_action, resolve_step and finalize_run only",
+    "Second span export of a repeated finalize_run is untested",
+    "PRINCIPAL_LOADER runs while the run is held FOR SHARE",
+    "Repeated undo by an action reports duration 0",
+    "SCOPE_CONTEXT startup check belongs to TMP-07",
+    "TMP-05 must send WaitCall.credited_seconds and ResolveCall.kind",
+    "test-cases.md has no TMP cases: QA to add them"
+  ],
+  "verification": "TDD (RED import error, then GREEN); scripts/check.sh 2006 passed with 1 pre-existing flaky failure; mutation check proves the R10 test; second independent review passed with all 7 ACs met; user approved in the gate. Kernel oracle RED only on kernel knowledge-graph invariants unrelated to this project.",
+  "note": "Artifact paths updated on 2026-12-27 after the move to root flow_* packages."
+}

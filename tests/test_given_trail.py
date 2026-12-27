@@ -2,10 +2,11 @@
 
 import pytest
 
-from rule_engine import audit
-from rule_engine.engine import finalize, runner, service
-from rule_engine.models import FlowAudit, FlowRun, FlowSignal, FlowStepRun, RunStatus
-from rule_engine.semantics.trail import Branch, Control, Signal, Step, Trail
+from flow_core.audit import seal as audit
+from flow_core.domain.semantics.trail import Branch, Control, Signal, Step, Trail
+from flow_core.execution import finalize, service
+from flow_core.models import FlowAudit, FlowRun, FlowSignal, FlowStepRun, RunStatus
+from flow_legacy import runner
 
 from . import hooks
 from .conftest import PRINCIPAL

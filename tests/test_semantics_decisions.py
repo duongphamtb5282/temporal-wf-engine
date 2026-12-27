@@ -5,12 +5,12 @@ from email.utils import format_datetime
 
 import pytest
 
-from rule_engine.errors import ErrorCategory
-from rule_engine.http import retry as http_retry
-from rule_engine.models import RunStatus
-from rule_engine.schema.definition import Join, RetryPolicy
-from rule_engine.semantics.joins import JoinCounts, evaluate_join
-from rule_engine.semantics.retry import Outcome, RetryDecision, decide_retry, decide_undo_retry
+from flow_common.errors import ErrorCategory
+from flow_core.domain.schema.definition import Join, RetryPolicy
+from flow_core.domain.semantics.joins import JoinCounts, evaluate_join
+from flow_core.domain.semantics.retry import Outcome, RetryDecision, decide_retry, decide_undo_retry
+from flow_core.models import RunStatus
+from flow_integrations.http import retry as http_retry
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 DOWN = {"kind": "response", "status": 503, "category": ErrorCategory.UNAVAILABLE}

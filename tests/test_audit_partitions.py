@@ -18,9 +18,11 @@ from django.core.management.base import CommandError
 from django.db import connection, connections, transaction
 from django.test.utils import CaptureQueriesContext, override_settings
 
-from rule_engine import audit, clock, partitions
-from rule_engine.engine import runner
-from rule_engine.models import FlowAudit, FlowRun, RunStatus
+from flow_common import clock
+from flow_core.audit import partitions
+from flow_core.audit import seal as audit
+from flow_core.models import FlowAudit, FlowRun, RunStatus
+from flow_legacy import runner
 
 COMMAND = "rule_engine_audit_partitions"
 TABLE = "rule_engine_flowaudit"
