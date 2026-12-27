@@ -20,10 +20,10 @@ loop:
 | 0 (baseline) | check.sh green except one flaky planner test | 2006 passed | Before the layered move (rule_engine/domain, execution …) |
 | 1 | Layered layout inside rule_engine; check.sh green (1982 passed); review stopped by the author | n/a | The user then asked for root packages, so the review would have checked a layout that was about to change |
 | 2 | Root flow_* packages; check.sh 1981 passed, 1 flaky; review FAIL (3 medium, 5 low) | criteria unmet 1, unverified 2 | Gate 5db79b91 DLQ: stale README imports, incomplete moved-module list, import rules not under test |
-| 3 | check.sh 1985 passed, 32 skipped; second review pending (gate 4fdcc6e6) | pending | All 8 findings fixed; tests/test_layout.py proved by a mutation check; migrations byte-identical to HEAD |
+| 3 | check.sh 1985 passed, 32 skipped; second review PASS, 2 low (gate 4fdcc6e6) | all criteria met | All 8 findings fixed; tests/test_layout.py proved by a mutation check; migrations byte-identical to HEAD |
 
 ## Exit
 
-- **Reason:** pending round-2 review
-- **Final ratchet:** 1985 passed
+- **Reason:** converged (round-2 review passed, the user approved in the gate)
+- **Final ratchet:** 1985 passed (the reviewer saw 1984 and the known clock-skew failure)
 - **Escalation (if any):** none yet

@@ -38,7 +38,7 @@ Status words: **same** (both say it, and the code has it or a task builds it), *
 | A step whose target cannot detect a repeat is a point of no return, at most one per workflow | `no_return` with `confirm`, only on the main path (AD-33); "at most one" is not enforced | open: whether to limit it to one |
 | Until the point of no return, failure or cancel undoes every started step; after it, cancel is refused and the rest retries | AD-9 and AD-33, built in the core for both runtimes; workflow side is TMP-05 | planned (TMP-05) |
 | Events tell only what is final | Publish steps go through the outbox; nothing stops an author from publishing before an undoable step | open: a check at submission is possible |
-| Every step attempt is recorded, start and end, also when cut off | Receipts for effects, one sealed trail at the end, live state by query (AD-7) | open |
+| Every step attempt is recorded, start and end, also when cut off | The workflow records every business attempt, also one settled by `resolve_step`, in `run_state` and the sealed trail; Temporal's own retries after a lost worker count as that attempt | decided (ADR 0059, 5); built in TMP-05 |
 | Permissions are ours; each service starts only its own use cases | Per-scope permissions and run permission per flow; "a service only its own use cases" is not modelled | open, with TMP-14 |
 | A release does not break runs in flight; interpreter Pinned with Worker Versioning | Was: patching and replay only | decided (ADR 0059, 4); TMP-15 |
 | A rule change applies to new runs only; the run records the versions it uses | The version and `semantics_version` are frozen in the run and in the workflow input (AD-3, AD-13) | same for flow versions; rule programs of another engine are not used here |

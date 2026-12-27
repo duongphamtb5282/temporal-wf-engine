@@ -1,0 +1,111 @@
+{
+  "task": "RESTRUCTURE-flow-packages",
+  "agent": "nexus-engineer",
+  "phase": "BUILD",
+  "status": "complete",
+  "artifacts": [
+    "flow_common/__init__.py",
+    "flow_core/apps.py",
+    "flow_core/__init__.py",
+    "flow_integrations/__init__.py",
+    "flow_api/__init__.py",
+    "flow_legacy/__init__.py",
+    "flow_temporal/__init__.py",
+    "pyproject.toml",
+    "README.md",
+    "tests/import_scan.py",
+    "tests/test_layout.py",
+    "tests/test_finalize.py",
+    "tests/test_semantics.py",
+    "documents/generated/tasks/temporal-plan.md",
+    "documents/generated/loops/restructure-flow-packages-review.md",
+    "documents/generated/adr/0059-align-with-adr-0084-workflow-runtime.md",
+    "documents/generated/architecture/temporal-adr-0084-gap-analysis.md"
+  ],
+  "metrics": {
+    "modules_moved": 106,
+    "shims_removed": 3,
+    "shim_tests_removed": 25,
+    "layout_tests_added": 3,
+    "suite_passed": 1985,
+    "suite_skipped": 32,
+    "migrations_changed": 0,
+    "review_rounds": 2,
+    "round1_medium": 3,
+    "round1_low": 5,
+    "round2_low": 2
+  },
+  "effort": {
+    "files_read": 45,
+    "files_written": 120,
+    "tool_calls": 95
+  },
+  "loops": [
+    {
+      "id": "restructure-flow-packages-review",
+      "iterations": 3,
+      "ratchet": "unmet/unverified criteria 3->0; suite 1981->1985 passed",
+      "exit": "converged"
+    }
+  ],
+  "skills_loaded": {
+    "profile": "developer",
+    "loaded": [
+      "protocol:boundary-safety",
+      "protocol:loop-protocol",
+      "protocol:receipt-protocol",
+      "nexus-build",
+      "nexus-agent-dev",
+      "nexus-checkpoint-preview",
+      "test-driven-development",
+      "django-expert",
+      "django-celery-expert",
+      "python-pro",
+      "temporal-golang-pro",
+      "temporal-python-pro"
+    ],
+    "cited": [
+      "test-driven-development",
+      "django-expert",
+      "protocol:loop-protocol",
+      "protocol:receipt-protocol"
+    ]
+  },
+  "evaluation": {
+    "task_id": "4fdcc6e6-09bc-4470-91b8-d3b887ee7d43",
+    "decision": "COMPLETE",
+    "peer_verdict": "pass",
+    "approval": {
+      "status": "approved",
+      "decided_by": "Duong Pham"
+    },
+    "previous_submissions": [
+      {
+        "task_id": "5db79b91-1786-4e5e-8a49-47ac937dd001",
+        "decision": "DLQ",
+        "peer_verdict": "fail"
+      },
+      {
+        "task_id": "d2505aec-5eec-43f2-b1c2-a44d8f67edf4",
+        "decision": "WAITING_PEER (stale: intermediate layout, review stopped; only the user may reject it)"
+      }
+    ]
+  },
+  "cost": {
+    "model": "claude-opus-5-5 (set by the harness; policy active_model is haiku; no switch made)",
+    "reviewer_model": "inherited from the session (no model override)",
+    "tokens": "I don't know the session total. Reviewer subagents: about 120k, 126k and 97k tokens."
+  },
+  "commit": {
+    "made_by": "the user",
+    "sha": "449c96c",
+    "message": "restructure"
+  },
+  "follow_ups": [
+    "Audit clock test is flaky here (0.26 ms skew, skew setting 0): add a tolerance or use one clock",
+    "Planner test test_claim_reads_only_indexes_without_runs_of_other_runtimes is order-dependent",
+    "tests/test_layout.py does not scan dotted strings for flow_legacy",
+    "documents/generated/qa/make_dump.py and older design documents use pre-move paths"
+  ],
+  "verification": "scripts/check.sh: lint clean, makemigrations no changes, actions lock matches; full suite 1985 passed, 32 skipped; migrations byte-identical to fb1c5eb; layout tests proved by a mutation check; engine imports without temporalio; second independent review passed, user approved in the gate."
+}

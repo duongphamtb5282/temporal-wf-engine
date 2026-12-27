@@ -20,7 +20,8 @@ TMP-00 contracts ─┬─ TMP-01 port, rows, service ──────┬─ T
 
 - TMP-00 to TMP-03: done.
 - TMP-04: done on 2026-12-27, not committed yet. Two independent reviews; the second passed, and the user approved it in the gate. Follow-ups (low): an undo by a request is not blocked after `resolve_step`; the lock test covers only `run_action`, `resolve_step` and `finalize_run`; the second span export of a repeated `finalize_run` is untested; the principal loader runs while the run is held; a repeated undo by an action reports no duration. The `SCOPE_CONTEXT` startup check belongs to TMP-07. The workflow (TMP-05) must send `WaitCall.credited_seconds` and `ResolveCall.kind`.
-- TMP-05 to TMP-12: open.
+- Root packages `flow_*`: done on 2026-12-27, committed by the user as 449c96c; gate COMPLETE after two reviews, approved by the user. Receipt `receipts/RESTRUCTURE-flow-packages-nexus-engineer.json`.
+- TMP-05 to TMP-15: open. TMP-13 to TMP-15 come from [ADR 0059](../adr/0059-align-with-adr-0084-workflow-runtime.md).
 - Known flaky tests, not caused by this plan: `test_audit_anchor::test_transaction_older_than_the_allowed_clock_difference_is_no_false_alarm` (process clock against the Postgres clock in Docker; failed alone on an untouched export of HEAD, passed alone for a reviewer) and `test_runtime::test_claim_reads_only_indexes_without_runs_of_other_runtimes` (depends on the query plan, so on the order of the tests; passes alone).
 
 ## Settled readings
@@ -127,3 +128,23 @@ risk: critical (removal, migration). Depends on TMP-06, TMP-08, TMP-11.
 - AC2 The Temporal sweeper sends outbox messages and starts runs that wait for a key.
 - AC3 All migrations are replaced by one first migration that gives the same schema, triggers included.
 - AC4 Every engine test that ran on the Postgres runner runs on Temporal; none is dropped without a stated reason.
+
+#### TMP-13 REST surface against ADR 0084
+risk: medium. Depends on TMP-10. Source: ADR 0059 point 2.
+- AC1 A contract test for each endpoint that ADR 0084 gives the gateway: start, status, signal, cancel, run list and audit. Each answers only within the caller's scope, and with the permission it needs.
+- AC2 Run lists are paged with a cursor, at most `RUN_LIST_LIMIT` items a page, filtered by scope.
+- AC3 No answer and no error names a Temporal type, queue or handle (AD-39).
+
+#### TMP-14 Kafka triggers into start and signal
+risk: high. Depends on TMP-06. Source: ADR 0059 point 3, ADR 0046.
+- AC1 A consumer turns an outbox event of another service into `start_run` or `send_signal`, through the same service calls as the API, so the row is written first (AD-4).
+- AC2 Events are keyed by the run's correlation, so a start and its signals arrive in order. A repeated event creates no second run and no second signal.
+- AC3 A service may start only the flows that belong to it (ADR 0084, "Permissions are ours"). Who owns which flow is decided before this task starts.
+
+#### TMP-15 Worker Versioning, Pinned
+risk: high. Depends on TMP-05, TMP-07. Source: ADR 0059 point 4.
+- AC1 `FlowRunWorkflow` is Pinned. The worker command takes a deployment name and a build id and registers its version.
+- AC2 A run started on version N finishes on version N while version N+1 takes new runs. A test with the time-skipping server or a dev server shows it.
+- AC3 A run moves to new code only when it continues as new. The replay corpus (TMP-09) and verify mode (TMP-07) still gate every release.
+- AC4 The runbook says when an old version may be stopped: no open run on it, also none that is undoing its steps.
+
