@@ -10,5 +10,3 @@ dist/
 *.sqlite3
 .env
 .DS_Store
-# Design documents (generated, kept local)
-documents/generated/
