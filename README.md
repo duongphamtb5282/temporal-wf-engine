@@ -1,4 +1,4 @@
-# rule-engine-core
+# temporal-rule-engine
 
 A reusable Django app that runs configurable flows: typed input, allowlisted actions, REST and
 GraphQL calls with retry, parallel fork/join, waits and signals, and saga-style compensation.
