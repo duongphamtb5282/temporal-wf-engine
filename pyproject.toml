@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "temporal-rule-engine"
+version = "0.1.0"
+description = "A Django rule and flow engine that runs every flow on Temporal."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "Django>=4.2",
+    "pydantic>=2.5",
+    "requests>=2.31",
+    "cryptography>=42",
+]
+
+[project.optional-dependencies]
+celery = ["celery>=5.3"]
+dev = [
+  "psycopg[binary]>=3.1", "pytest>=8", "pytest-django>=4.8", "ruff>=0.5", "temporalio>=1.38"]
+
+[tool.setuptools.packages.find]
+include = ["rule_engine", "rule_engine.*", "rule_engine_temporal", "rule_engine_temporal.*"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "tests.settings"
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+extend-exclude = ["rule_engine/migrations"]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]

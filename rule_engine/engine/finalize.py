@@ -1,0 +1,76 @@
+"""The one place where a run ends."""
+
+from typing import Any
+
+from django.db import transaction
+
+from .. import audit, clock, conf, events, tracing
+from ..errors import Failure
+from ..models import TERMINAL_RUN_STATUSES, FlowRun, RunStatus
+from . import concurrency
+from .transactions import in_transaction
+
+
+class StaleClaim(Exception):
+    """This worker no longer owns the run or branch."""
+
+
+def end_run(run: FlowRun, epoch: int, status: str, **fields: Any) -> None:
+    """End ``run`` with ``status``, seal its trail and tell the host once, after the commit.
+
+    If the trail cannot be written, the run does not end either.
+
+    ``epoch`` is the claim under which the caller works. If another worker has the run by now,
+    or the run has ended, this raises ``StaleClaim`` and the caller's transaction, if there is
+    one, is rolled back: whatever else it did was not its to do either."""
+    now = clock.now()
+    fields = {**fields, "status": status, "resume_at": None, "heartbeat_at": now}
+    fields["finished_at"] = now
+    with in_transaction():
+        owned = FlowRun.objects.filter(pk=run.pk, claim_epoch=epoch)
+        if not owned.exclude(status__in=TERMINAL_RUN_STATUSES).select_for_update().exists():
+            raise StaleClaim(str(run.pk))
+        owned.update(**fields)
+        for name, value in fields.items():
+            setattr(run, name, value)
+        audit.seal(run)
+        concurrency.leave(run)
+        failed_undo = status == RunStatus.COMPENSATION_FAILED
+        events.emit(events.RUN_COMPENSATION_FAILED if failed_undo else events.RUN_COMPLETED, run.pk)
+        _export_span(run)
+
+
+def end_waiting_run(run: FlowRun, failure: Failure, **fields: Any) -> None:
+    """End a run that waits for its key. It has done nothing, so there is nothing to undo. Call
+    with the key locked, so that the run cannot get it meanwhile."""
+    end_run(
+        run,
+        run.claim_epoch,
+        RunStatus.FAILED,
+        error_code=failure.code,
+        error_category=failure.category.value,
+        **fields,
+    )
+
+
+def _export_span(run: FlowRun) -> None:
+    """Export the span that covers the whole run."""
+    if conf.get_hook("TRACE_EXPORTER") is None:
+        return
+    transaction.on_commit(
+        lambda: tracing.export_step(
+            trace_id=run.trace_id,
+            span=tracing.run_span_id(run.pk),
+            parent_span=run.parent_span_id,
+            flow=run.flow.slug,
+            version=run.version.number,
+            step_key="",
+            kind=tracing.RUN_KIND,
+            attempt=0,
+            status=run.status,
+            error_code=run.error_code,
+            http_status=None,
+            started_at=run.created_at,
+            duration_ms=int((run.finished_at - run.created_at).total_seconds() * 1000),
+        )
+    )

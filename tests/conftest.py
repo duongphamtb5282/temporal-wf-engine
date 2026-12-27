@@ -1,0 +1,169 @@
+from datetime import timedelta
+from urllib.parse import urlsplit
+
+import pytest
+from django.core.cache import cache
+
+from rule_engine import clock
+from rule_engine.engine import service
+from rule_engine.engine.scheduler import run_until_idle
+from rule_engine.models import FlowVersion
+from rule_engine.principal import Principal
+from rule_engine.secrets import set_secret
+
+from . import actions
+from .fakes import FakeSender
+from .flows import with_declared_undo
+from .second_person import publish
+
+SCOPE = "acme"
+PRINCIPAL = Principal(kind="user", id="7", permissions=frozenset({"flows.run"}))
+
+
+class WorkerDied(Exception):
+    """Nothing in the engine handles it, so the run stays as it is, like after a crash."""
+
+
+@pytest.fixture(autouse=True)
+def _reset():
+    FakeSender.reset()
+    actions.CALLS.clear()
+    cache.clear()
+    yield
+
+
+@pytest.fixture
+def scope():
+    return SCOPE
+
+
+@pytest.fixture
+def principal():
+    return PRINCIPAL
+
+
+@pytest.fixture
+def time_travel(monkeypatch):
+    """Stop the engine clock, and move it forward without sleeping. It moves only when told to,
+    so a slow machine cannot make a wait run out."""
+    state = {"now": clock.now()}
+
+    monkeypatch.setattr(clock, "now", lambda: state["now"])
+
+    def advance(seconds):
+        state["now"] += timedelta(seconds=seconds)
+
+    return advance
+
+
+@pytest.fixture
+def all_clocks(time_travel, monkeypatch):
+    """The columns that Django fills in follow the stopped clock too, so times are exact."""
+    monkeypatch.setattr("django.utils.timezone.now", lambda: clock.now())
+    return time_travel
+
+
+@pytest.fixture
+def connector(db):
+    set_secret(SCOPE, "shop-token", "s3cret")
+    return service.save_connector(
+        SCOPE,
+        "shop",
+        base_url="https://shop.example.com",
+        allowed_methods=["GET", "POST", "DELETE"],
+        allowed_path_prefixes=["/api/"],
+        auth_profiles={
+            "default": {"type": "bearer", "token_ref": "shop-token"},
+            "open": {"type": "none"},
+        },
+    )
+
+
+@pytest.fixture
+def approval_off(settings):
+    """Authors publish alone. For tests of ``publish_version`` itself."""
+    settings.RULE_ENGINE_REQUIRE_APPROVAL = False
+
+
+@pytest.fixture
+def make_flow(db):
+    counter = {"n": 0}
+
+    def make(definition, *, slug=None, run_permission="flows.run", semantics_version=None):
+        """Steps that do not say how they are undone get ``"undo": "none"``.
+
+        ``semantics_version`` makes a flow that was published when that was the newest."""
+        counter["n"] += 1
+        flow = service.create_flow(
+            SCOPE, slug or f"flow-{counter['n']}", run_permission=run_permission
+        )
+        version = publish(flow, with_declared_undo(definition))
+        if semantics_version is not None:
+            FlowVersion.objects.filter(pk=version.pk).update(semantics_version=semantics_version)
+        flow.refresh_from_db()
+        return flow
+
+    return make
+
+
+@pytest.fixture
+def start(db):
+    def go(flow, input=None, **kwargs):  # noqa: A002
+        kwargs.setdefault("principal", PRINCIPAL)
+        return service.start_run(SCOPE, flow.slug, input or {}, **kwargs)
+
+    return go
+
+
+@pytest.fixture
+def settle():
+    def go():
+        run_until_idle()
+
+    return go
+
+
+@pytest.fixture
+def run_flow(make_flow, start, settle):
+    """Start a flow, work on it until it waits or ends, and return the run."""
+
+    def go(definition, **kwargs):
+        run = start(make_flow(definition, **kwargs))
+        settle()
+        run.refresh_from_db()
+        return run
+
+    return go
+
+
+@pytest.fixture
+def on_send(monkeypatch):
+    """Run something in the place of the first call, or the first one to ``path``. It gets the
+    function that really sends."""
+    real = FakeSender.send
+
+    def use(action, *, path=None):
+        def send(self, request):
+            if path not in (None, urlsplit(request.url).path):
+                return real(self, request)
+            monkeypatch.setattr(FakeSender, "send", real)
+            return action(lambda: real(self, request))
+
+        monkeypatch.setattr(FakeSender, "send", send)
+
+    return use
+
+
+@pytest.fixture
+def die(on_send):
+    """The worker dies at its first call (to ``path``), before or after the service got it."""
+
+    def use(*, reached, path=None):
+        def action(send):
+            if reached:
+                send()
+            raise WorkerDied
+
+        on_send(action, path=path)
+
+    return use
