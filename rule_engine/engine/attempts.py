@@ -9,7 +9,10 @@ The functions differ in who opens the transaction:
   them in a transaction in which the caller has the run (``Attempt.owned``), and write down in the
   same one that the step was done. So does ``run_undo`` if an action does it (``Undo.by_action``).
 - ``send_request``, ``ask_before_undo`` and any other ``run_undo`` call a service. Never call them
-  in a transaction: what they commit before the call must stay if the worker dies."""
+  in a transaction: what they commit before the call must stay if the worker dies.
+
+A ``no_return`` step of a cancelled run raises ``no_return.CancelledInTime``, so that the
+transaction is rolled back. Catch it outside of the transaction."""
 
 import logging
 import time
@@ -179,7 +182,8 @@ def run_action(attempt: Attempt, step: ActionStep) -> StepOutcome:
 
 
 def queue_message(attempt: Attempt, step: PublishStep) -> StepOutcome:
-    """Nothing leaves the process here. Raises ``StaleClaim`` if the message is there already."""
+    """Nothing leaves the process here. Raises ``StaleClaim`` if the message is there already, so a
+    caller that may repeat an attempt looks for its receipt first."""
     build = conf.build_id()
     context = attempt.context()
     try:
