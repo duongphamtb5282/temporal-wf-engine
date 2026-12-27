@@ -7,6 +7,7 @@ from django.db import transaction
 from .. import audit, clock, conf, events, tracing
 from ..errors import Failure
 from ..models import TERMINAL_RUN_STATUSES, FlowRun, RunStatus
+from ..semantics.trail import Trail
 from . import concurrency
 from .transactions import in_transaction
 
@@ -15,10 +16,13 @@ class StaleClaim(Exception):
     """This worker no longer owns the run or branch."""
 
 
-def end_run(run: FlowRun, epoch: int, status: str, **fields: Any) -> None:
+def end_run(
+    run: FlowRun, epoch: int, status: str, *, trail: Trail | None = None, **fields: Any
+) -> None:
     """End ``run`` with ``status``, seal its trail and tell the host once, after the commit.
 
-    If the trail cannot be written, the run does not end either.
+    If the trail cannot be written, the run does not end either. A runtime without rows for steps
+    and branches hands them over in ``trail``.
 
     ``epoch`` is the claim under which the caller works. If another worker has the run by now,
     or the run has ended, this raises ``StaleClaim`` and the caller's transaction, if there is
@@ -33,7 +37,10 @@ def end_run(run: FlowRun, epoch: int, status: str, **fields: Any) -> None:
         owned.update(**fields)
         for name, value in fields.items():
             setattr(run, name, value)
-        audit.seal(run)
+        if trail is None:
+            audit.seal(run)
+        else:
+            audit.seal_given(run, trail)
         concurrency.leave(run)
         failed_undo = status == RunStatus.COMPENSATION_FAILED
         events.emit(events.RUN_COMPENSATION_FAILED if failed_undo else events.RUN_COMPLETED, run.pk)

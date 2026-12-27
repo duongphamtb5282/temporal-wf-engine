@@ -9,6 +9,7 @@ reaches a flow that was published before it.
    effect. A failed run waits for its running branches before it decides what to undo.
    ``confirm`` settles an uncertain request, an undo is repeated for a day, and nothing is undone
    after a ``no_return`` step. Each step with an effect must declare how it is undone.
+   A signal that was saved after the deadline of its wait does not count for that wait.
 
 One thing changed for every version, because it was a mistake: an action that lets an error of the
 engine itself escape has crashed (``ACTION_CRASHED``).

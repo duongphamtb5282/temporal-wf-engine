@@ -8,6 +8,7 @@ import heapq
 import re
 import uuid
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import datetime
 from operator import itemgetter
 from typing import Any
@@ -47,6 +48,24 @@ def seal(run: FlowRun) -> None:
 
     Call it in the transaction that ends the run, with the run locked. An error must undo that
     transaction too: a run without a trail has not ended."""
+    _write(run, _collect(run))
+
+
+def seal_given(run: FlowRun, given: Trail) -> None:
+    """Like ``seal``, with the steps and branches that ``given`` holds instead of the rows. What
+    came from outside, signals and controls, is always read from the rows."""
+    way = Trail(
+        steps=tuple(replace(step, error_code=_code(step.error_code)) for step in given.steps),
+        branches=tuple(
+            replace(branch, error_code=_code(branch.error_code)) for branch in given.branches
+        ),
+        signals=_signals(run),
+        controls=_controls(run),
+    )
+    _write(run, way)
+
+
+def _write(run: FlowRun, way: Trail) -> None:
     FlowAudit.objects.create(
         run_id=run.pk,
         finished_at=run.finished_at,
@@ -69,7 +88,7 @@ def seal(run: FlowRun) -> None:
         trigger_kind=run.trigger_kind,
         requested_by_kind=run.requested_by_kind,
         requested_by_id=run.requested_by_id,
-        trail=trail.encode(_collect(run)),
+        trail=trail.encode(way),
     )
 
 
@@ -142,7 +161,7 @@ def _require_permission(principal: Principal) -> None:
 
 def _collect(run: FlowRun) -> Trail:
     """Branches, signals and receipts are only looked for in a run that can have them."""
-    types = {step["type"] for step in run.version.definition["steps"].values()}
+    types = _step_types(run)
     branches = _branch_rows(run) if types & FORKS else []
     steps = _steps(run)
     if "request" in types and _may_miss_a_step(run, branches):
@@ -150,9 +169,13 @@ def _collect(run: FlowRun) -> Trail:
     return Trail(
         steps=tuple(step for _, step in steps),
         branches=tuple(_branch(run, row) for row in branches),
-        signals=_signals(run) if "await_signal" in types else (),
+        signals=_signals(run),
         controls=_controls(run),
     )
+
+
+def _step_types(run: FlowRun) -> set[str]:
+    return {step["type"] for step in run.version.definition["steps"].values()}
 
 
 def _steps(run: FlowRun) -> list[tuple[datetime, Step]]:
@@ -241,6 +264,8 @@ def _branch(run: FlowRun, row: dict[str, Any]) -> Branch:
 
 
 def _signals(run: FlowRun) -> tuple[Signal, ...]:
+    if "await_signal" not in _step_types(run):
+        return ()
     rows = FlowSignal.objects.filter(run_id=run.pk).order_by("pk")
     return tuple(
         Signal(

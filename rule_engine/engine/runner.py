@@ -7,35 +7,30 @@ Nothing here sleeps. A wait is a row with ``resume_at``; the scheduler wakes it 
 import logging
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from django.db import IntegrityError, transaction
-from django.db.models import Case, CharField, F, IntegerField, Q, Value, When
-from pydantic import BaseModel, ValidationError
+from django.db.models import Case, CharField, F, IntegerField, Q, QuerySet, Value, When
 
-from .. import clock, conf, registry, tracing
+from .. import clock, conf, tracing
 from ..dispatch import schedule
-from ..errors import ACTION_CRASHED, ActionError, ErrorCategory, Failure
-from ..http.request_step import RequestResult, execute_request
-from ..http.retry import Outcome, RetryDecision, decide_retry, decide_undo_retry, resume_time
+from ..errors import ErrorCategory, Failure
+from ..http.retry import resume_time
 from ..models import (
     BranchStatus,
     FlowBranchRun,
-    FlowOutbox,
     FlowRun,
     FlowSignal,
     FlowStepRun,
     JoinState,
-    ReceiptState,
     RunStatus,
     StepKind,
     StepStatus,
 )
 from ..principal import Principal
-from ..registry import ActionContext
 from ..schema.definition import (
     ActionStep,
     AwaitSignalStep,
@@ -49,41 +44,18 @@ from ..schema.definition import (
     ParallelStep,
     PublishStep,
     RequestStep,
-    has_default_retry,
     parse_definition,
 )
-from ..semantics import effects, forks, steps, versions
-from ..semantics.paths import (
-    MISSING,
-    ReferenceMissing,
-    is_ref,
-    resolve_path,
-    resolve_structure,
-)
-from . import confirm, fanout, finalize, no_return, receipts, undo
+from ..semantics import forks, steps, versions
+from ..semantics.paths import MISSING, is_ref, resolve_path
+from . import attempts, fanout, finalize, no_return, receipts, undo
+from .attempts import Attempt, StepOutcome, UndoOutcome
 from .finalize import StaleClaim
 from .transactions import in_transaction
 
 logger = logging.getLogger(__name__)
 
-OUTCOME_UNKNOWN = "REQUEST_OUTCOME_UNKNOWN"
-# An undo does not end with the deadline of the run. The timeout of the request limits it.
-UNDO_SECONDS = 3600.0
-
-
 RUN_CANCELLED = Failure("RUN_CANCELLED", ErrorCategory.CONFLICT)
-
-
-class SaveFailed(Exception):
-    """The result of an action has no such field. Raised inside its savepoint to roll it back."""
-
-    def __init__(self, failure: Failure):
-        super().__init__(failure.code)
-        self.failure = failure
-
-
-class ActionTimeout(Exception):
-    """An action ran longer than it declared. Raised inside its savepoint to roll it back."""
 
 
 @dataclass
@@ -98,7 +70,7 @@ class Cursor:
     principal: Principal
     started: float = field(default_factory=time.monotonic)
     step_started: datetime | None = None
-    # The build that does the work of this attempt: this worker's, unless a lost one did it.
+    # The build that did the work of this attempt, if the step has an effect.
     step_build: str = ""
     pending: list[dict[str, Any]] = field(default_factory=list)
 
@@ -112,21 +84,17 @@ class Cursor:
     def row(self):
         return self.branch if self.branch is not None else self.run
 
-    def context(self) -> dict[str, Any]:
-        return {"input": self.run.input, "vars": self.vars}
-
-    def seconds_remaining(self) -> float:
-        return max((self.run.deadline_at - clock.now()).total_seconds(), 0.0)
-
-    def idempotency_key(self, suffix: str = "") -> str:
-        parts = [str(self.run.pk), self.branch_key, self.step_key]
-        if suffix:
-            parts.append(suffix)
-        return ":".join(parts)
-
-    def span_id(self) -> str:
-        return tracing.span_id(
-            self.run.pk, self.branch_key, self.step_key, StepKind.FORWARD, self.attempt
+    def as_attempt(self) -> Attempt:
+        """What the step may know. The runtime proves with ``_claimed`` that it has the run."""
+        return Attempt(
+            run=self.run,
+            branch_key=self.branch_key,
+            step_key=self.step_key,
+            number=self.attempt,
+            vars=self.vars,
+            principal=self.principal,
+            deadline_at=self.run.deadline_at,
+            owned=lambda: _claimed(self),
         )
 
     def over_budget(self) -> bool:
@@ -212,8 +180,17 @@ def _assert_fenced(cursor: Cursor) -> None:
 
 
 @contextmanager
+def _held(cursor: Cursor) -> Iterator[None]:
+    """One transaction for an effect in the database and the step row that tells about it."""
+    with transaction.atomic():
+        _assert_fenced(cursor)
+        yield
+
+
+@contextmanager
 def _claimed(cursor: Cursor) -> Iterator[None]:
-    """One transaction in which this worker certainly has the run or branch."""
+    """One transaction in which this worker certainly has the run or branch, before and after a
+    request. It also shows that the worker is alive."""
     with transaction.atomic():
         _lock_parent(cursor)
         _fenced(cursor)
@@ -223,16 +200,6 @@ def _claimed(cursor: Cursor) -> Iterator[None]:
 def _hands_off(cursor: Cursor, step: Any) -> bool:
     """Whether another run does the work of this step."""
     return getattr(step, "detach", False) and cursor.run.detached_step != cursor.step_key
-
-
-def _build_of(cursor: Cursor, kind: str) -> str:
-    """The build to record for this attempt: of every undo, and of a step with an effect in the
-    run that does its work. ``confirm`` only asks, so it has none."""
-    ran_effect = kind == StepKind.COMPENSATION
-    if kind == StepKind.FORWARD:
-        step = cursor.defn.steps[cursor.step_key]
-        ran_effect = effects.has_effect(step) and not _hands_off(cursor, step)
-    return cursor.step_build if ran_effect else ""
 
 
 def _step_row(
@@ -267,7 +234,7 @@ def _step_row(
         "checks": checks,
         "started_at": cursor.step_started,
         "claimed_by": tracing.WORKER,
-        "build_id": _build_of(cursor, kind),
+        "build_id": cursor.step_build,
     }
 
 
@@ -417,298 +384,57 @@ def _release(cursor: Cursor, status: str) -> None:
     schedule("branch" if cursor.branch is not None else "run", cursor.row.pk)
 
 
-# ----------------------------------------------------------------------------- helpers
-
-
-def _apply_save(cursor: Cursor, refs: dict[str, str], response: Any) -> Failure | None:
-    if not refs:
-        return None
-    try:
-        cursor.vars = steps.save(refs, response, cursor.vars)
-    except steps.StepFailed as exc:
-        return exc.failure
-    return None
-
-
-def _dump_output(spec: registry.ActionSpec, raw: Any) -> dict[str, Any]:
-    if isinstance(raw, BaseModel):
-        return raw.model_dump(mode="json")
-    if raw is None:
-        return {}
-    return spec.output.model_validate(raw).model_dump(mode="json")
-
-
-def _call_action(
-    cursor: Cursor,
-    spec: registry.ActionSpec,
-    values: dict[str, Any],
-    suffix: str = "",
-    save: dict[str, str] | None = None,
-) -> tuple[dict[str, Any] | None, Failure | None]:
-    """Run an action in a savepoint so a failure rolls back its own writes. With ``save``, that
-    includes a failure to save the result."""
-    try:
-        argument = spec.input.model_validate(values)
-    except ValidationError:
-        return None, Failure("ACTION_INPUT_INVALID", ErrorCategory.VALIDATION)
-    context = ActionContext(
-        run_pk=str(cursor.run.pk),
-        step_key=cursor.step_key,
-        branch_key=cursor.branch_key,
-        scope=cursor.run.scope,
-        principal=cursor.principal,
-        idempotency_key=cursor.idempotency_key(suffix),
-        trace_id=cursor.run.trace_id,
-        seconds_remaining=cursor.seconds_remaining(),
-        span_id=cursor.span_id(),
-    )
-    try:
-        with transaction.atomic():
-            started = time.monotonic()
-            raw = spec.func(context, argument)
-            if time.monotonic() - started > spec.timeout_seconds:
-                raise ActionTimeout(spec.name)
-            output = _dump_output(spec, raw)
-            if save:
-                failure = _apply_save(cursor, save, output)
-                if failure is not None:
-                    raise SaveFailed(failure)
-            return output, None
-    except SaveFailed as exc:
-        return None, exc.failure
-    except ActionTimeout:
-        return None, Failure("ACTION_TIMEOUT", ErrorCategory.UNAVAILABLE)
-    except ActionError as exc:
-        return None, Failure(exc.code, exc.category)
-    except ValidationError:
-        return None, Failure("ACTION_OUTPUT_INVALID", ErrorCategory.INTERNAL)
-    except Exception:  # noqa: BLE001 - host action code is untrusted at this boundary
-        logger.exception("Action %s crashed", spec.name)
-        return None, Failure(ACTION_CRASHED, ErrorCategory.INTERNAL)
-
-
 # ----------------------------------------------------------------------------- handlers
-
-
-def _spawn_detached(cursor: Cursor, step: ActionStep | RequestStep) -> bool:
-    """Start the step as an independent child run and move on. Idempotent per step."""
-    parent = cursor.run
-    now = clock.now()
-    key = f"detach:{cursor.idempotency_key()}"
-    child = FlowRun(
-        flow_id=parent.flow_id,
-        version_id=parent.version_id,
-        semantics_version=parent.semantics_version,
-        scope=parent.scope,
-        current_step=cursor.step_key,
-        input=parent.input,
-        vars=cursor.vars,
-        idempotency_key=key,
-        input_hash=parent.input_hash,
-        trace_id=parent.trace_id,
-        requested_by_kind=parent.requested_by_kind,
-        requested_by_id=parent.requested_by_id,
-        principal_permissions=parent.principal_permissions,
-        trigger_kind="DETACHED",
-        parent_run=parent,
-        detached_step=cursor.step_key,
-        deadline_at=now + timedelta(seconds=cursor.defn.limits.deadline_seconds),
-    )
-    with transaction.atomic():
-        try:
-            with transaction.atomic():
-                child.save(force_insert=True)
-        except IntegrityError:
-            child = None
-        if child is not None:
-            schedule("run", child.pk)
-        _succeed_step(cursor, step.next)
-    return True
 
 
 def _handle_action(cursor: Cursor, step: ActionStep) -> bool:
     if _hands_off(cursor, step):
         return _spawn_detached(cursor, step)
-    spec = registry.get_action(step.action)
-    if spec is None:
-        return _step_failed(cursor, step, Failure("ACTION_NOT_REGISTERED", ErrorCategory.INTERNAL))
-    if not cursor.principal.has(spec.permission):
-        return _step_failed(cursor, step, Failure("ACTION_FORBIDDEN", ErrorCategory.FORBIDDEN))
-    try:
-        values = resolve_structure(step.with_, cursor.context())
-    except ReferenceMissing:
-        return _step_failed(cursor, step, Failure("REFERENCE_MISSING", ErrorCategory.VALIDATION))
+    with _held(cursor):
+        return _settle(cursor, step, attempts.run_action(cursor.as_attempt(), step))
+
+
+def _handle_publish(cursor: Cursor, step: PublishStep) -> bool:
+    with _held(cursor):
+        return _settle(cursor, step, attempts.queue_message(cursor.as_attempt(), step))
+
+
+def _spawn_detached(cursor: Cursor, step: ActionStep | RequestStep) -> bool:
+    seconds = cursor.defn.limits.deadline_seconds
     with transaction.atomic():
-        _assert_fenced(cursor)
-        if step.no_return:
-            no_return.enter(cursor.run)
-        if cursor.run.semantics_version >= versions.SAFE_UNDO:
-            _, failure = _call_action(cursor, spec, values, save=step.save)
-        else:
-            output, failure = _call_action(cursor, spec, values)
-            if failure is None:
-                failure = _apply_save(cursor, step.save, output)
-        if failure is not None:
-            return _step_failed(cursor, step, failure)
-        _succeed_step(cursor, step.next)
-        return True
-
-
-def _receipt(cursor: Cursor, step: RequestStep) -> receipts.ReceiptKey | None:
-    """Where this attempt is written down, if it has to be."""
-    if cursor.run.semantics_version < versions.SAFE_UNDO:
-        return None
-    if not effects.changes_something(step.method):
-        return None
-    return receipts.ReceiptKey(cursor.run.pk, cursor.branch_key, cursor.step_key, cursor.attempt)
-
-
-def _request_failed(
-    cursor: Cursor,
-    step: RequestStep,
-    receipt: receipts.ReceiptKey | None,
-    failure: Failure,
-    *,
-    http_status: int | None = None,
-    duration_ms: int = 0,
-) -> bool:
-    """The step has no attempts left. If the service knows its result, it succeeds after all.
-
-    If the worker dies while it asks, the next one no longer knows ``failure`` and reports
-    ``REQUEST_OUTCOME_UNKNOWN`` for a request that cannot be sent again."""
-    answer = None
-    if receipt is not None and step.confirm is not None and receipt.is_uncertain():
-        answer = confirm.ask(
-            cursor.run,
-            step,
-            context=cursor.context(),
-            idempotency_key=cursor.idempotency_key("confirm"),
-            seconds_remaining=cursor.seconds_remaining(),
-            traceparent=tracing.format_traceparent(cursor.run.trace_id, cursor.span_id()),
-        )
-    if answer is None or answer.saved is None:
-        if answer is not None:
-            logger.info(
-                "Run %s, step %s failed with %s; confirm did not find a result (%s)",
-                cursor.run.pk,
-                cursor.step_key,
-                failure.code,
-                answer.failure.code,
-            )
-        return _step_failed(cursor, step, failure, http_status=http_status, duration_ms=duration_ms)
-    logger.info(
-        "Run %s, step %s failed with %s; confirm found its result",
-        cursor.run.pk,
-        cursor.step_key,
-        failure.code,
-    )
-    cursor.vars = {**cursor.vars, **answer.saved}
-    with _claimed(cursor):
-        receipt.confirmed(answer.saved)
-        _succeed_step(
-            cursor,
-            step.next,
-            http_status=answer.result.http_status,
-            duration_ms=duration_ms + answer.result.duration_ms,
-        )
-    return True
+        outcome = attempts.spawn_child(cursor.as_attempt(), deadline_seconds=seconds)
+        return _settle(cursor, step, outcome)
 
 
 def _handle_request(cursor: Cursor, step: RequestStep) -> bool:
     if _hands_off(cursor, step):
         return _spawn_detached(cursor, step)
-    receipt = _receipt(cursor, step)
-    known = receipt.find() if receipt is not None else None
-    if known is not None and known.state != ReceiptState.VOID:
-        # That worker did the work, unless this one sends the request again.
-        cursor.step_build = known.build_id or conf.UNKNOWN_BUILD
-    if known is not None and known.state == ReceiptState.DONE:
-        cursor.vars = {**cursor.vars, **known.saved}
-        _succeed_step(cursor, step.next)
-        return True
-    if (
-        known is not None
-        and known.state != ReceiptState.VOID
-        and not effects.repeatable(step.method, step.idempotent)
-    ):
-        with _claimed(cursor):
-            receipt.failed(known, had_no_effect=False)
-        unknown = Failure(OUTCOME_UNKNOWN, ErrorCategory.UNAVAILABLE)
-        return _request_failed(cursor, step, receipt, unknown)
+    attempt = cursor.as_attempt()
+    outcome = attempts.send_request(attempt, step)
+    if not outcome.confirmed:
+        return _settle(cursor, step, outcome)
+    with _claimed(cursor):
+        attempt.receipt.confirmed(outcome.saved)
+        return _settle(cursor, step, outcome)
 
-    def before_send() -> None:
-        if receipt is None:
-            return
-        with _claimed(cursor):
-            cancelled = step.no_return and no_return.was_cancelled(cursor.run)
-            if not cancelled:
-                cursor.step_build = conf.build_id()
-                receipt.sending(known, build_id=cursor.step_build)
-        if cancelled:
-            raise no_return.CancelledInTime
 
-    result = execute_request(
-        step,
-        context=cursor.context(),
-        scope=cursor.run.scope,
-        idempotency_key=cursor.idempotency_key(),
-        seconds_remaining=cursor.seconds_remaining(),
-        attempt=cursor.attempt,
-        max_attempts=step.retry.max_attempts,
-        traceparent=tracing.format_traceparent(cursor.run.trace_id, cursor.span_id()),
-        before_send=before_send,
-    )
-    failure = _apply_save(cursor, step.save, result.response) if result.ok else result.failure
-    if receipt is not None:
-        with _claimed(cursor):
-            if failure is None:
-                receipt.succeeded({name: cursor.vars[name] for name in step.save})
-            else:
-                receipt.failed(
-                    known,
-                    had_no_effect=effects.had_no_effect(
-                        sent=result.sent, status=result.http_status
-                    ),
-                )
-    if result.ok:
-        if failure is not None:
-            return _request_failed(cursor, step, receipt, failure, http_status=result.http_status)
-        _succeed_step(
-            cursor, step.next, http_status=result.http_status, duration_ms=result.duration_ms
-        )
-        return True
-    failure = failure or Failure("REQUEST_FAILED", ErrorCategory.INTERNAL)
-    decision = RetryDecision(False)
-    if result.outcome is not None:
-        decision = decide_retry(
-            step.retry,
-            attempt=cursor.attempt,
-            outcome=result.outcome,
-            method=step.method or "POST",
-            idempotent=step.idempotent,
-        )
-    if decision.retry:
-        wake = resume_time(decision.delay_seconds)
-        if wake < cursor.run.deadline_at:
-            _park_for_retry(cursor, failure, result.http_status, result.duration_ms, decision, wake)
-            return False
-    return _request_failed(
-        cursor,
-        step,
-        receipt,
-        failure,
-        http_status=result.http_status,
-        duration_ms=result.duration_ms,
-    )
+def _settle(cursor: Cursor, step: Any, outcome: StepOutcome) -> bool:
+    """Write down how the attempt went. Return True if the cursor can continue."""
+    cursor.step_build = outcome.build
+    if outcome.status == StepStatus.RETRYING:
+        _park_for_retry(cursor, outcome)
+        return False
+    details = {"http_status": outcome.http_status, "duration_ms": outcome.duration_ms}
+    if outcome.failure is not None:
+        return _step_failed(cursor, step, outcome.failure, **details)
+    cursor.vars = {**cursor.vars, **outcome.saved}
+    _succeed_step(cursor, step.next, **details)
+    return True
 
 
 def _park_for_retry(
     cursor: Cursor,
-    failure: Failure,
-    http_status: int | None,
-    duration_ms: int,
-    decision: RetryDecision,
-    wake: Any,
+    outcome: StepOutcome | UndoOutcome,
     *,
     kind: str = StepKind.FORWARD,
     status: str = RunStatus.WAITING,
@@ -720,16 +446,16 @@ def _park_for_retry(
             cursor.step_key,
             StepStatus.RETRYING,
             kind=kind,
-            failure=failure,
-            http_status=http_status,
-            duration_ms=duration_ms,
-            retry_delay_ms=int(decision.delay_seconds * 1000),
+            failure=outcome.failure,
+            http_status=outcome.http_status,
+            duration_ms=outcome.duration_ms,
+            retry_delay_ms=int(outcome.delay_seconds * 1000),
             branch_key=branch_key,
         )
         _fenced(
             cursor,
             status=status,
-            resume_at=wake,
+            resume_at=resume_time(outcome.delay_seconds),
             step_attempt=cursor.attempt + 1,
             vars=cursor.vars,
         )
@@ -739,50 +465,10 @@ def _park_for_retry(
 def _handle_decision(cursor: Cursor, step: DecisionStep) -> bool:
     cases = ((case.when, case.goto) for case in step.cases)
     try:
-        chosen = steps.choose(cases, step.default, cursor.context())
+        chosen = steps.choose(cases, step.default, cursor.as_attempt().context())
     except steps.DecisionFailed as exc:
         return _step_failed(cursor, step, exc.failure, checks=exc.checks)
     _succeed_step(cursor, chosen.target, fuse=True, case=chosen.case, checks=chosen.checks)
-    return True
-
-
-def _handle_publish(cursor: Cursor, step: PublishStep) -> bool:
-    """Queue the message in the step's own transaction. Nothing leaves the process here."""
-    context = cursor.context()
-    try:
-        key = resolve_structure(step.key, context) if step.key else ""
-        payload = resolve_structure(step.payload, context)
-        headers = resolve_structure(step.headers, context)
-    except ReferenceMissing:
-        return _step_failed(cursor, step, Failure("REFERENCE_MISSING", ErrorCategory.VALIDATION))
-    run = cursor.run
-    headers = {
-        **{str(name): str(value) for name, value in headers.items()},
-        "traceparent": tracing.format_traceparent(run.trace_id, cursor.span_id()),
-        "x-flow": run.flow.slug,
-        "x-run-id": str(run.pk),
-        "x-step": cursor.step_key,
-    }
-    with transaction.atomic():
-        _assert_fenced(cursor)
-        if step.no_return:
-            no_return.enter(cursor.run)
-        try:
-            with transaction.atomic():
-                FlowOutbox.objects.create(
-                    run=run,
-                    branch_key=cursor.branch_key,
-                    step_key=cursor.step_key,
-                    scope=run.scope,
-                    topic=step.topic,
-                    key="" if key is None else str(key),
-                    payload=steps.json_value(payload),
-                    headers=headers,
-                    next_attempt_at=clock.now(),
-                )
-        except IntegrityError as exc:
-            raise StaleClaim("message already queued") from exc
-        _succeed_step(cursor, step.next)
     return True
 
 
@@ -804,13 +490,18 @@ def _handle_delay(cursor: Cursor, step: DelayStep) -> bool:
     return False
 
 
+def _signals_in_time(run: FlowRun, name: str, deadline: datetime | None) -> QuerySet[FlowSignal]:
+    """The unused signals that count for a wait until ``deadline``. The time at which a signal was
+    saved decides, not the time at which a worker gets to see it. Version 1 accepts late ones."""
+    signals = FlowSignal.objects.filter(run=run, name=name, consumed_at__isnull=True)
+    if deadline is not None and run.semantics_version >= versions.SAFE_UNDO:
+        signals = signals.filter(received_at__lt=deadline)
+    return signals
+
+
 def _handle_await(cursor: Cursor, step: AwaitSignalStep) -> bool:
     run = cursor.run
-    signal = (
-        FlowSignal.objects.filter(run=run, name=step.signal, consumed_at__isnull=True)
-        .order_by("pk")
-        .first()
-    )
+    signal = _signals_in_time(run, step.signal, run.wait_deadline).order_by("pk").first()
     if signal is not None:
         with transaction.atomic():
             consumed = FlowSignal.objects.filter(pk=signal.pk, consumed_at__isnull=True).update(
@@ -818,9 +509,12 @@ def _handle_await(cursor: Cursor, step: AwaitSignalStep) -> bool:
             )
             if consumed != 1:
                 raise StaleClaim("signal already consumed")
-            failure = _apply_save(cursor, step.save, signal.payload)
-            if failure is not None:
-                return _step_failed(cursor, step, failure, awaiting_signal="", wait_deadline=None)
+            try:
+                cursor.vars = steps.save(step.save, signal.payload, cursor.vars)
+            except steps.StepFailed as exc:
+                return _step_failed(
+                    cursor, step, exc.failure, awaiting_signal="", wait_deadline=None
+                )
             _succeed_step(cursor, step.next, awaiting_signal="", wait_deadline=None)
         return True
     now = clock.now()
@@ -853,10 +547,7 @@ def _handle_await(cursor: Cursor, step: AwaitSignalStep) -> bool:
             resume_at=deadline,
             vars=cursor.vars,
         )
-        late = FlowSignal.objects.filter(
-            run=run, name=step.signal, consumed_at__isnull=True
-        ).exists()
-        if late:
+        if _signals_in_time(run, step.signal, deadline).exists():
             _fenced(cursor, resume_at=now)
             schedule("run", run.pk)
     return False
@@ -932,7 +623,7 @@ def _handle_end(cursor: Cursor, step: EndStep) -> bool:
         return False
     output = {}
     for name, ref in cursor.defn.output.items():
-        value = resolve_path(ref, cursor.context()) if is_ref(ref) else ref
+        value = resolve_path(ref, cursor.as_attempt().context()) if is_ref(ref) else ref
         output[name] = None if value is MISSING else value
     with transaction.atomic():
         _record(cursor, cursor.step_key, StepStatus.SUCCEEDED)
@@ -988,7 +679,7 @@ def _loop(cursor: Cursor) -> None:
             return
         step = cursor.defn.steps[cursor.step_key]
         cursor.step_started = clock.now()
-        cursor.step_build = conf.build_id()
+        cursor.step_build = ""
         try:
             goes_on = _HANDLERS[type(step)](cursor, step)
         except no_return.CancelledInTime:
@@ -1031,194 +722,76 @@ def _compensation_loop(cursor: Cursor) -> None:
             else:
                 _end_run(cursor, RunStatus.FAILED)
             return
-        compensation = row.step.compensate
         cursor.step_key = row.step_key
         cursor.step_started = clock.now()
-        cursor.step_build = conf.build_id()
-        context = _undo_context(cursor, row)
-        answer = _ask_before_undo(cursor, row, context)
-        if answer is not None and answer.saved is not None:
-            with _claimed(cursor):
-                _undo_receipt(cursor, row).confirmed(answer.saved)
-                _undo_done(cursor, row, answer.result, kind=StepKind.CONFIRM)
-            continue
-        kind = StepKind.COMPENSATION
-        if answer is None or not row.needs_the_result:
-            failure, http_status, duration_ms, outcome = _run_compensation(
-                cursor, compensation, context, row.branch_key
-            )
-        elif answer.absent:
-            _undo_done(cursor, row, answer.result, status=StepStatus.SKIPPED)
-            continue
-        else:
-            kind = StepKind.CONFIRM
-            result = answer.result
-            failure, http_status = answer.failure, result.http_status
-            duration_ms, outcome = result.duration_ms, result.outcome
-        if failure is None:
-            result = RequestResult(ok=True, http_status=http_status, duration_ms=duration_ms)
-            _undo_done(cursor, row, result)
-            continue
-        decision = _decide_undo_retry(cursor, row, kind, failure, http_status, outcome)
-        if decision.retry:
+        outcome = _undo_once(cursor, row)
+        cursor.step_build = outcome.build
+        if outcome.status == StepStatus.RETRYING:
             _park_for_retry(
                 cursor,
-                failure,
-                http_status,
-                duration_ms,
-                decision,
-                resume_time(decision.delay_seconds),
-                kind=kind,
+                outcome,
+                kind=outcome.kind,
                 status=RunStatus.COMPENSATING,
                 branch_key=row.branch_key,
             )
             return
+        if outcome.status != StepStatus.FAILED:
+            _undo_done(cursor, row, outcome)
+            continue
         with transaction.atomic():
-            _record(
-                cursor,
-                row.step_key,
-                StepStatus.FAILED,
-                kind=kind,
-                failure=failure,
-                http_status=http_status,
-                duration_ms=duration_ms,
-                branch_key=row.branch_key,
-            )
+            _record_undo(cursor, row, outcome)
             _end_run(cursor, RunStatus.COMPENSATION_FAILED, needs_attention=True)
         return
 
 
-def _undo_done(
-    cursor: Cursor,
-    row: undo.Undo,
-    result: RequestResult,
-    *,
-    kind: str = StepKind.COMPENSATION,
-    status: str = StepStatus.SUCCEEDED,
-) -> None:
+def _undo_once(cursor: Cursor, row: undo.Undo) -> UndoOutcome:
+    def began(kind: str) -> datetime:
+        return undo.began(cursor.run, row, kind) or cursor.step_started
+
+    attempt = replace(
+        cursor.as_attempt(), branch_key=row.branch_key, vars=_vars_before_undo(cursor, row)
+    )
+    answer = attempts.ask_before_undo(attempt, row, began=lambda: began(StepKind.CONFIRM))
+    if answer is not None:
+        return answer
+    with _held(cursor) if row.by_action else nullcontext():
+        return attempts.run_undo(attempt, row, began=lambda: began(StepKind.COMPENSATION))
+
+
+def _undo_done(cursor: Cursor, row: undo.Undo, outcome: UndoOutcome) -> None:
     """Record what is settled about undoing a step. What comes next has all its attempts."""
-    # An undo that did not wait for the answer has used some of its attempts already.
-    starts_over = kind == StepKind.COMPENSATION or row.needs_the_result
-    with transaction.atomic():
-        _record(
-            cursor,
-            row.step_key,
-            status,
-            kind=kind,
-            http_status=result.http_status,
-            duration_ms=result.duration_ms,
-            branch_key=row.branch_key,
-        )
-        if starts_over:
+    with _claimed(cursor) if outcome.confirmed else transaction.atomic():
+        if outcome.confirmed:
+            key = receipts.ReceiptKey(cursor.run.pk, row.branch_key, row.step_key, cursor.attempt)
+            key.confirmed(outcome.saved)
+        _record_undo(cursor, row, outcome)
+        if outcome.starts_over:
             _fenced(cursor, step_attempt=1)
-    if starts_over:
+    if outcome.starts_over:
         cursor.attempt = 1
 
 
-def _undo_context(cursor: Cursor, row: undo.Undo) -> dict[str, Any]:
-    known = cursor.vars
-    if row.branch_key:
-        fork_step, _, name = row.branch_key.partition(":")
-        branch = FlowBranchRun.objects.filter(
-            run=cursor.run, step_key=fork_step, branch_key=name
-        ).values_list("vars", flat=True)
-        found = branch.first()
-        known = found if found is not None else cursor.vars
-    return {"input": cursor.run.input, "vars": {**known, **row.effect.saved}}
-
-
-def _undo_receipt(cursor: Cursor, row: undo.Undo) -> receipts.ReceiptKey:
-    return receipts.ReceiptKey(cursor.run.pk, row.branch_key, row.step_key, cursor.attempt)
-
-
-def _ask_before_undo(
-    cursor: Cursor, row: undo.Undo, context: dict[str, Any]
-) -> confirm.Answer | None:
-    """None if there is nothing to ask."""
-    if not row.effect.uncertain:
-        return None
-    return confirm.ask(
-        cursor.run,
-        row.step,
-        context=context,
-        idempotency_key=":".join([str(cursor.run.pk), row.branch_key, row.step_key, "confirm"]),
-        seconds_remaining=UNDO_SECONDS,
+def _record_undo(cursor: Cursor, row: undo.Undo, outcome: UndoOutcome) -> None:
+    _record(
+        cursor,
+        row.step_key,
+        outcome.status,
+        kind=outcome.kind,
+        failure=outcome.failure,
+        http_status=outcome.http_status,
+        duration_ms=outcome.duration_ms,
+        branch_key=row.branch_key,
     )
 
 
-def _decide_undo_retry(
-    cursor: Cursor,
-    row: undo.Undo,
-    kind: str,
-    failure: Failure,
-    http_status: int | None,
-    outcome: Outcome | None,
-) -> RetryDecision:
-    keeps_trying = cursor.run.semantics_version >= versions.SAFE_UNDO
-    later = keeps_trying and undo.may_work_later(failure, http_status)
-    if outcome is None:
-        if not later:
-            return RetryDecision(False)
-        outcome = Outcome(kind="response", status=http_status, category=failure.category)
-    compensation = row.step.compensate
-    method = getattr(compensation, "method", None) or "POST"
-    if not keeps_trying:
-        return decide_retry(
-            compensation.retry,
-            attempt=cursor.attempt,
-            outcome=outcome,
-            method=method,
-            idempotent=True,
-        )
-    if not later and has_default_retry(compensation):
-        return RetryDecision(False)
-    return decide_undo_retry(
-        compensation.retry,
-        attempt=cursor.attempt,
-        outcome=outcome,
-        method=method,
-        unavailable=later,
-        since=undo.began(cursor.run, row, kind) or cursor.step_started,
-    )
-
-
-def _run_compensation(
-    cursor: Cursor, compensation: Any, context: dict[str, Any], composite: str
-) -> tuple[Failure | None, int | None, int, Outcome | None]:
-    suffix = "compensate"
-    if compensation.type == "request":
-        result = execute_request(
-            compensation,
-            context=context,
-            scope=cursor.run.scope,
-            idempotency_key=":".join([str(cursor.run.pk), composite, cursor.step_key, suffix]),
-            seconds_remaining=UNDO_SECONDS,
-            attempt=cursor.attempt,
-            max_attempts=compensation.retry.max_attempts,
-        )
-        worked = result.ok
-        if cursor.run.semantics_version >= versions.SAFE_UNDO:
-            worked = undo.has_worked(compensation, result)
-        return (
-            None if worked else result.failure,
-            result.http_status,
-            result.duration_ms,
-            result.outcome,
-        )
-    spec = registry.get_action(compensation.action)
-    if spec is None:
-        return Failure("ACTION_NOT_REGISTERED", ErrorCategory.INTERNAL), None, 0, None
-    try:
-        values = resolve_structure(compensation.with_, context)
-    except ReferenceMissing:
-        return Failure("REFERENCE_MISSING", ErrorCategory.VALIDATION), None, 0, None
-    with transaction.atomic():
-        _assert_fenced(cursor)
-        _, failure = _call_action(cursor, spec, values, suffix)
-    outcome = None
-    if failure is not None:
-        outcome = Outcome(kind="response", category=failure.category)
-    return failure, None, 0, outcome
+def _vars_before_undo(cursor: Cursor, row: undo.Undo) -> dict[str, Any]:
+    """The variables of the branch of the step."""
+    if not row.branch_key:
+        return cursor.vars
+    fork_step, _, name = row.branch_key.partition(":")
+    branch = FlowBranchRun.objects.filter(run=cursor.run, step_key=fork_step, branch_key=name)
+    found = branch.values_list("vars", flat=True).first()
+    return cursor.vars if found is None else found
 
 
 # ----------------------------------------------------------------------------- claiming

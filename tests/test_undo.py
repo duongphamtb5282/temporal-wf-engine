@@ -929,3 +929,20 @@ def test_question_before_an_undo_is_repeated_like_the_undo(
 
     assert run.status == RunStatus.COMPENSATED
     assert _called() == ["charge", "ask", "ask", "ask", "undo/charge", "undo/charge"]
+
+
+def test_question_before_an_undo_is_given_up_after_a_day(connector, run_flow, settle, time_travel):
+    """Its day is counted from its own first attempt. The undo itself has not begun."""
+    definition = _chain("charge", save={"charge_id": "$.response.body.id"})
+    definition["steps"]["charge"]["confirm"] = {"path": "/api/ask"}
+    definition["steps"]["charge"]["compensate"]["body"] = {"id": "$.vars.charge_id"}
+    _answers(charge=[TIMEOUT], ask=[TIMEOUT, DOWN, DOWN])
+    run = run_flow(definition)
+    assert run.status == RunStatus.COMPENSATING
+
+    time_travel(timedelta(hours=24).total_seconds())
+    settle()
+
+    run.refresh_from_db()
+    assert (run.status, run.needs_attention) == (RunStatus.COMPENSATION_FAILED, True)
+    assert _called() == ["charge", "ask", "ask", "ask"]

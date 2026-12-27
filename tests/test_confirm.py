@@ -223,7 +223,7 @@ def test_result_that_is_ready_by_now_is_a_success(connector, run_flow):
 def test_question_leaves_a_line_in_the_log(connector, run_flow, caplog):
     _answers(charge=[TIMEOUT], confirm=[ABSENT])
 
-    with caplog.at_level("INFO", logger="rule_engine.engine.runner"):
+    with caplog.at_level("INFO", logger="rule_engine.engine.attempts"):
         run = run_flow(_flow())
 
     asked = [line for line in caplog.messages if "confirm" in line]

@@ -44,12 +44,15 @@ class ReceiptKey:
     def succeeded(self, saved: dict[str, Any]) -> None:
         self._rows().update(state=ReceiptState.DONE, saved=saved)
 
-    def failed(self, known: StepReceipt | None, *, had_no_effect: bool) -> None:
-        """``had_no_effect`` speaks for this send only. It does not settle an earlier one that
-        got no answer, which ``known`` shows."""
+    def failed(self, known: StepReceipt | None, *, had_no_effect: bool) -> bool:
+        """Return whether this attempt may have taken effect.
+
+        ``had_no_effect`` speaks for this send only. It does not settle an earlier one that got
+        no answer, which ``known`` shows."""
         settled = known is None or known.state == ReceiptState.VOID
         state = ReceiptState.VOID if had_no_effect and settled else ReceiptState.UNKNOWN
         self._rows().filter(state=ReceiptState.SENT).update(state=state)
+        return state == ReceiptState.UNKNOWN
 
     def is_uncertain(self) -> bool:
         """Whether any attempt of the step may have taken effect."""

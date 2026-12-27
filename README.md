@@ -635,6 +635,10 @@ down before it is sent and again when it is answered. If a worker dies in betwee
 is safe to repeat (`"idempotent": true`, PUT, DELETE) is sent again with the same key, and any
 other fails with `REQUEST_OUTCOME_UNKNOWN`. Requests in `compensate` have no receipt: they can be
 sent more than once, so the service must accept a repeat.
+Late signals: a signal counts for a wait if it was saved before the `timeout_seconds` of the wait were
+over, even if a worker sees it only later, for example after an outage. One that was saved at or after
+that moment does not count, and the wait times out. A later wait for the same signal can still use it.
+Flows published with `semantics_version` 1 accept a late signal if it is there when a worker looks.
 Uncertain requests: a request that may have taken effect (no answer, a 5xx or 408, a lost worker, an
 answer without the field to save) is undone like one that succeeded. `confirm` on a request step
 (`{"path": "/charges/{order}", "path_params": {"order": "$.input.order"}}`) is a GET that finds out.

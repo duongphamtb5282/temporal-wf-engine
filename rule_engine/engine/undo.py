@@ -46,6 +46,11 @@ class Undo:
         return self.effect.step_key
 
     @property
+    def by_action(self) -> bool:
+        """Whether an action undoes it, so that the undo is in the database."""
+        return self.step.compensate.type == "action"
+
+    @property
     def needs_the_result(self) -> bool:
         return isinstance(self.step, RequestStep) and self.step.uses_own_result(
             self.step.compensate
