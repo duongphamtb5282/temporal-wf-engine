@@ -9,7 +9,7 @@ from typing import Any
 from django.db import transaction
 from django.db.models import Exists, Max, OuterRef, Q, QuerySet
 
-from . import audit, clock, conf, limited_authors
+from . import audit, clock, conf, limited_authors, runtime
 from .diff import Change, compare
 from .errors import (
     AlreadySubmitted,
@@ -349,6 +349,7 @@ def put_live(
     definition, errors = check_definition(
         version.definition, scope=flow.scope, semantics_version=semantics_version
     )
+    errors = errors or runtime.why_not(flow.runtime, definition)
     if errors:
         raise PublishError(errors)
     manifest = build_manifest(definition)

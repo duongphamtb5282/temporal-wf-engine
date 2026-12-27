@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 import pytest
 from django.core.cache import cache
 
-from rule_engine import clock
+from rule_engine import clock, runtime
 from rule_engine.engine import service
 from rule_engine.engine.scheduler import run_until_idle
 from rule_engine.models import FlowVersion
@@ -15,6 +15,7 @@ from rule_engine.secrets import set_secret
 from . import actions
 from .fakes import FakeSender
 from .flows import with_declared_undo
+from .runtimes import REMOTE, FakeRuntime
 from .second_person import publish
 
 if find_spec("temporalio") is None:  # an optional extra, which the engine must not need
@@ -81,6 +82,25 @@ def connector(db):
             "open": {"type": "none"},
         },
     )
+
+
+@pytest.fixture
+def remote(settings, monkeypatch):
+    """A runtime besides ``postgres``, under the name ``REMOTE``. See ``FakeRuntime``."""
+    settings.RULE_ENGINE_RUNTIMES = {REMOTE: {"CLASS": "tests.runtimes.FakeRuntime"}}
+    fake = FakeRuntime(REMOTE, {})
+    monkeypatch.setattr(runtime, "_remote", {REMOTE: fake})
+    return fake
+
+
+@pytest.fixture
+def make_remote_flow(make_flow, remote):
+    """Like ``make_flow``, but new asynchronous runs go to ``remote``."""
+
+    def make(definition, **kwargs):
+        return service.save_settings(make_flow(definition, **kwargs), runtime=REMOTE)
+
+    return make
 
 
 @pytest.fixture

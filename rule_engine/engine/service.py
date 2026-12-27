@@ -8,7 +8,7 @@ from django.db import IntegrityError, transaction
 from pydantic import ValidationError
 
 from .. import audit, clock, conf, lifecycle, tracing
-from ..dispatch import schedule
+from .. import runtime as runtimes
 from ..errors import (
     ContractMismatch,
     ErrorCategory,
@@ -47,9 +47,11 @@ from ..models import (
 from ..principal import SYSTEM, Principal
 from ..schema.definition import AwaitSignalStep, FlowDefinition, parse_definition
 from ..schema.inputs import compile_input_model
+from ..schema.validate import read_definition
 from ..secrets import secret_exists
 from ..semantics.paths import MISSING, resolve_path
 from . import concurrency, finalize, no_return
+from .delivery import Message, hand_over
 from .runner import RUN_CANCELLED, advance_run
 
 MODES = ("auto", "sync", "async")
@@ -78,7 +80,12 @@ SETTINGS = ("name", "description", "enabled", "run_permission")
 
 
 def _settings_hash(flow: Flow) -> str:
-    return _canonical_hash({name: getattr(flow, name) for name in SETTINGS})
+    """The runtime counts only if it is not ``postgres``, so that the hashes from before there was
+    a choice still hold."""
+    settings = {name: getattr(flow, name) for name in SETTINGS}
+    if flow.runtime != conf.POSTGRES_RUNTIME:
+        settings["runtime"] = flow.runtime
+    return _canonical_hash(settings)
 
 
 def create_flow(
@@ -122,11 +129,20 @@ def save_settings(
     name: str | None = None,
     description: str | None = None,
     run_permission: str | None = None,
+    runtime: str | None = None,
     principal: Principal = SYSTEM,
     reason: str = "",
 ) -> Flow:
-    """Change the settings that are given. ``None`` leaves one as it is."""
-    given = {"name": name, "description": description, "run_permission": run_permission}
+    """Change the settings that are given. ``None`` leaves one as it is.
+
+    ``runtime`` is where new asynchronous runs are executed. Runs that have started stay where
+    they are. Raises ``InvalidInput`` with every reason why the live version cannot run there."""
+    given = {
+        "name": name,
+        "description": description,
+        "run_permission": run_permission,
+        "runtime": runtime,
+    }
     changes = {field: value for field, value in given.items() if value is not None}
     return _change_flow(flow, FlowChangeAction.SETTINGS, changes, principal, reason)
 
@@ -141,6 +157,9 @@ def _change_flow(
     with transaction.atomic():
         locked = lock_flow(flow)
         before = _settings_hash(locked)
+        reasons = why_not_on(locked, changes.get("runtime", locked.runtime))
+        if reasons:
+            raise InvalidInput([{"field": "runtime", "message": reason} for reason in reasons])
         for field, value in changes.items():
             setattr(locked, field, value)
         after = _settings_hash(locked)
@@ -150,6 +169,16 @@ def _change_flow(
                 locked, action, principal=principal, before=before, after=after, reason=reason
             )
     return locked
+
+
+def why_not_on(flow: Flow, runtime: str) -> list[str]:
+    """Why the flow cannot change to this runtime. Its drafts are checked when they go live."""
+    if runtime == flow.runtime:
+        return []
+    if flow.active_version is None:
+        return runtimes.why_not(runtime, None)
+    definition, errors = read_definition(flow.active_version.definition)
+    return errors or runtimes.why_not(runtime, definition)
 
 
 def create_draft(
@@ -421,6 +450,7 @@ def start_run(
                 version=version,
                 semantics_version=version.semantics_version,
                 scope=scope,
+                runtime=conf.POSTGRES_RUNTIME if run_inline else flow.runtime,
                 current_step=definition.start,
                 input=clean_input,
                 input_hash=input_hash,
@@ -448,7 +478,7 @@ def start_run(
         advance_run(run.pk)
         return FlowRun.objects.get(pk=run.pk)
     if place.status == RunStatus.PENDING:
-        schedule("run", run.pk)
+        hand_over(Message.START, run)
     return run
 
 
@@ -478,10 +508,19 @@ def _correlation(definition: FlowDefinition, clean_input: dict[str, Any]) -> str
 
 
 def _admit(scope: str) -> None:
-    """Refuse new asynchronous work while the scope already has too many runs waiting for a worker.
+    """Refuse new asynchronous work of the scope if the host says so, or else while it already has
+    too many runs waiting for a worker.
 
     The count stops at the limit, so it reads at most that many index entries. Concurrent
     starts can overshoot the limit slightly; it protects the database, it is not a quota."""
+    admission = conf.get_hook("ADMISSION")
+    if admission is not None:
+        retry_after = admission(scope)
+        if retry_after is not None:
+            raise Overloaded(
+                "Too many runs were started. Try again later.", retry_after=retry_after
+            )
+        return
     limit = conf.get("MAX_PENDING_RUNS_PER_SCOPE")
     if not limit:
         return
@@ -521,12 +560,12 @@ def get_run(scope: str, run_pk: Any, *, principal: Principal) -> FlowRun:
 def cancel_run(scope: str, run_pk: Any, *, principal: Principal, reason: str = "") -> FlowRun:
     """Ask a run to stop. It fails with ``RUN_CANCELLED`` and its compensations run.
 
-    A waiting or pending run is woken at once. A run a worker holds stops at the next point
-    where the worker hands the run back (a wait, a retry delay or the time budget); a step
-    already in flight finishes first. It also stops right before a step marked ``no_return``.
-    From the moment such a step may have happened, a cancel is refused. A run that waits for its
-    key ends here. Cancelling twice is accepted and recorded once per call, until the run has
-    ended."""
+    On ``postgres``, a waiting or pending run is woken at once. A run a worker holds stops at the
+    next point where the worker hands the run back (a wait, a retry delay or the time budget); a
+    step already in flight finishes first. Any other runtime is told after the commit. A run also
+    stops right before a step marked ``no_return``. From the moment such a step may have happened,
+    a cancel is refused. A run that waits for its key ends here. Cancelling twice is accepted and
+    recorded once per call, until the run has ended."""
     if not principal.has(conf.get("OPERATE_PERMISSION")):
         raise PermissionDenied("Permission denied.")
     # A waiting run may get its key at any moment, but a run never goes back to waiting.
@@ -559,12 +598,10 @@ def _cancel_started_run(
             raise NotCancellable("The run is already being rolled back.")
         _record_control(run, ControlAction.CANCEL, principal, reason)
         fields: dict[str, Any] = {"cancel_requested": True}
-        wake = run.status in (RunStatus.PENDING, RunStatus.WAITING, RunStatus.FORKED)
-        if wake:
+        if run.runtime == conf.POSTGRES_RUNTIME and run.status in runtimes.WOKEN_BY_CANCEL:
             fields["resume_at"] = clock.now()
         FlowRun.objects.filter(pk=run.pk).update(**fields)
-    if wake:
-        schedule("run", run.pk)
+    hand_over(Message.CANCEL, run)
     return run
 
 
@@ -692,9 +729,5 @@ def send_signal(
             )
     except IntegrityError:
         return FlowSignal.objects.get(run=run, name=name, dedupe_key=key)
-    woken = FlowRun.objects.filter(
-        pk=run.pk, status=RunStatus.WAITING, awaiting_signal=name
-    ).update(resume_at=clock.now())
-    if woken:
-        schedule("run", run.pk)
+    hand_over(Message.SIGNAL, signal)
     return signal

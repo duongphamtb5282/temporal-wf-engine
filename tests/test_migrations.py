@@ -210,6 +210,8 @@ def test_running_it_again_adds_and_changes_nothing(new_flow):
 @pytest.mark.django_db(transaction=True)
 def test_migration_stops_and_names_a_live_version_without_a_hash(new_flow):
     good, bad = new_flow("good"), new_flow("bad", versions=2)
+    # Written now, because the models do not fit the tables of that time.
+    replacement = service.create_draft(bad, SIMPLE)
     try:
         migrate_to(BEFORE)
         FlowVersion.objects.filter(pk=bad.active_version_id).update(definition_hash="")
@@ -217,7 +219,8 @@ def test_migration_stops_and_names_a_live_version_without_a_hash(new_flow):
             migrate_to_latest()
         recorded = _records()
 
-        _publish(bad)  # what the message says
+        with connection.cursor() as cursor:  # what the message says
+            _publish_like_the_previous_release(cursor, bad, replacement)
     finally:
         migrate_to_latest()
 

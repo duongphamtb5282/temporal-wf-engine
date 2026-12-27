@@ -16,6 +16,7 @@ from ..models import FlowRun, FlowStepRun, ReceiptState, StepKind, StepReceipt, 
 from ..schema.definition import FlowDefinition, RequestSpec, RequestStep
 from ..semantics import versions
 from ..semantics.retry import status_category
+from .receipts import possible_effects
 
 # The service was told to undo the step, or said that there is nothing to undo.
 FINISHED = (StepStatus.SUCCEEDED, StepStatus.SKIPPED)
@@ -74,7 +75,9 @@ def pending(run: FlowRun, defn: FlowDefinition) -> Iterator[Undo]:
 
 def give_up_unanswered(run: FlowRun) -> None:
     """No answer can come any more: all branches have ended and their workers are gone."""
-    StepReceipt.objects.filter(run=run, state=ReceiptState.SENT).update(state=ReceiptState.UNKNOWN)
+    StepReceipt.objects.filter(run=run, kind=StepKind.FORWARD, state=ReceiptState.SENT).update(
+        state=ReceiptState.UNKNOWN
+    )
 
 
 def was_needed(run: FlowRun) -> bool:
@@ -129,11 +132,12 @@ def _effects(run: FlowRun) -> Iterator[Effect]:
     """Every step that succeeded or may have: a request counts unless each attempt certainly
     had no effect. A step takes the place of its last attempt. One that was never recorded,
     because its worker died, takes the place of the moment it was sent."""
-    receipts = StepReceipt.objects.filter(run=run).exclude(state=ReceiptState.VOID)
     requests = {}
     sent = {}
-    for branch_key, step_key, saved, state, at in receipts.order_by("pk").values_list(
-        "branch_key", "step_key", "saved", "state", "created_at"
+    for branch_key, step_key, saved, state, at in (
+        possible_effects(run.pk)
+        .order_by("pk")
+        .values_list("branch_key", "step_key", "saved", "state", "created_at")
     ):
         key = (branch_key, step_key)
         requests[key] = Effect(branch_key, step_key, saved, state != ReceiptState.DONE)

@@ -16,6 +16,13 @@ class Flow(models.Model):
     description = models.TextField(blank=True)
     enabled = models.BooleanField(default=True)
     run_permission = models.CharField(max_length=100, blank=True, default="")
+    # Where new asynchronous runs are executed. See ``runtime``. The defaults for runtimes are in
+    # the database too: workers of the previous release do not know the columns.
+    runtime = models.CharField(
+        max_length=conf.MAX_RUNTIME_LENGTH,
+        default=conf.POSTGRES_RUNTIME,
+        db_default=conf.POSTGRES_RUNTIME,
+    )
     active_version = models.ForeignKey(
         "FlowVersion", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
@@ -224,6 +231,18 @@ class FlowRun(models.Model):
     version = models.ForeignKey(FlowVersion, on_delete=models.PROTECT, related_name="runs")
     semantics_version = models.SmallIntegerField(default=1)
     scope = models.CharField(max_length=100)
+    # Set at the start and never changed (AD-2). The next four are only used by a runtime other
+    # than ``postgres``.
+    runtime = models.CharField(
+        max_length=conf.MAX_RUNTIME_LENGTH,
+        default=conf.POSTGRES_RUNTIME,
+        db_default=conf.POSTGRES_RUNTIME,
+    )
+    # When the runtime accepted the start, and the cancel. See ``engine/delivery.py``.
+    runtime_ack_at = models.DateTimeField(null=True, blank=True)
+    cancel_ack_at = models.DateTimeField(null=True, blank=True)
+    # What the runtime calls the execution that owns the run. Empty until that has begun.
+    runtime_run_id = models.CharField(max_length=64, blank=True, default="", db_default="")
     status = models.CharField(max_length=20, choices=RunStatus.choices, default=RunStatus.PENDING)
     outcome = models.CharField(max_length=64, blank=True, default="")
     current_step = models.CharField(max_length=64)
@@ -303,6 +322,28 @@ class FlowRun(models.Model):
                 fields=["heartbeat_at"],
                 name="flowrun_due_heartbeat",
                 condition=Q(status__in=DUE_HEARTBEAT_RUN_STATUSES, resume_at__isnull=True),
+            ),
+            # The same three for the runner of this release, which leaves out what waits for another
+            # runtime. The three above are for workers of the previous release, whose queries
+            # cannot use these. The release after this one can drop them.
+            models.Index(
+                F("resume_at").asc(nulls_first=True),
+                name="flowrun_postgres_resume",
+                condition=Q(status__in=DUE_RESUME_RUN_STATUSES, runtime=conf.POSTGRES_RUNTIME),
+            ),
+            models.Index(
+                fields=["deadline_at"],
+                name="flowrun_postgres_deadline",
+                condition=Q(status__in=DUE_DEADLINE_RUN_STATUSES, runtime=conf.POSTGRES_RUNTIME),
+            ),
+            models.Index(
+                fields=["heartbeat_at"],
+                name="flowrun_postgres_heartbeat",
+                condition=Q(
+                    status__in=DUE_HEARTBEAT_RUN_STATUSES,
+                    resume_at__isnull=True,
+                    runtime=conf.POSTGRES_RUNTIME,
+                ),
             ),
             models.Index(
                 fields=["scope"],
@@ -443,14 +484,28 @@ class ReceiptState(models.TextChoices):
     DONE = "DONE", "Done"
     UNKNOWN = "UNKNOWN", "May have taken effect"
     VOID = "VOID", "Certainly had no effect"
+    # Written in the place of a worker that was lost, so that it cannot act any more.
+    ABANDONED = "ABANDONED", "Had no effect and must not have one"
+
+
+WITHOUT_EFFECT_RECEIPT_STATES = (ReceiptState.VOID, ReceiptState.ABANDONED)
 
 
 class StepReceipt(models.Model):
-    """Written before a request that can change something is sent. See ``engine/receipts.py``."""
+    """Written before a request that can change something is sent. See ``engine/receipts.py``.
+
+    A runtime that has no step rows also writes one with each effect in the database, and one with
+    each effect that undoes a step. The runner of this package writes only ``FORWARD`` ones."""
 
     run = models.ForeignKey(FlowRun, on_delete=models.CASCADE, related_name="receipts")
     branch_key = models.CharField(max_length=100, blank=True, default="")
     step_key = models.CharField(max_length=64)
+    kind = models.CharField(
+        max_length=12,
+        choices=StepKind.choices,
+        default=StepKind.FORWARD,
+        db_default=StepKind.FORWARD,
+    )
     attempt = models.PositiveIntegerField(default=1)
     state = models.CharField(max_length=10, choices=ReceiptState.choices)
     saved = models.JSONField(default=dict)
@@ -463,8 +518,27 @@ class StepReceipt(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["run", "branch_key", "step_key", "attempt"],
-                name="stepreceipt_run_branch_step_attempt",
+                fields=["run", "branch_key", "step_key", "kind", "attempt"],
+                name="stepreceipt_run_branch_step_kind_attempt",
+            )
+        ]
+
+
+class RuntimeOutage(models.Model):
+    """A time in which a runtime did not answer. Limits of its runs are extended by it (AD-35)."""
+
+    runtime = models.CharField(max_length=conf.MAX_RUNTIME_LENGTH)
+    started_at = models.DateTimeField()
+    # Empty while it lasts.
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            # Many processes notice an outage at once. It is still one row.
+            models.UniqueConstraint(
+                fields=["runtime"],
+                condition=Q(ended_at__isnull=True),
+                name="runtimeoutage_one_open",
             )
         ]
 
@@ -478,6 +552,8 @@ class FlowSignal(models.Model):
     sender_id = models.CharField(max_length=100, blank=True, default="")
     received_at = models.DateTimeField(auto_now_add=True)
     consumed_at = models.DateTimeField(null=True, blank=True)
+    # When the runtime of the run accepted it. Stays empty on ``postgres``, which reads this row.
+    runtime_ack_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [

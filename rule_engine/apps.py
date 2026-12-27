@@ -11,4 +11,5 @@ class RuleEngineConfig(AppConfig):
 
     def ready(self) -> None:
         conf.build_id()
+        conf.runtimes()
         load_action_modules()

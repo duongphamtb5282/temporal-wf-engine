@@ -4,8 +4,9 @@ It is read from what the steps have written down, so it cannot disagree with the
 are written under the lock of the run, and a cancel takes the same lock: either the cancel comes
 first and the step does not happen, or the step may have happened and the cancel is refused."""
 
-from ..models import FlowRun, FlowStepRun, ReceiptState, StepKind, StepReceipt, StepStatus
+from ..models import FlowRun, FlowStepRun, StepKind, StepStatus
 from ..schema.definition import FlowDefinition
+from .receipts import possible_effects
 
 
 class CancelledInTime(Exception):
@@ -17,7 +18,7 @@ def passed(run: FlowRun, defn: FlowDefinition) -> bool:
     final = [key for key, step in defn.steps.items() if getattr(step, "no_return", False)]
     if not final:
         return False
-    sent = StepReceipt.objects.filter(run=run, step_key__in=final).exclude(state=ReceiptState.VOID)
+    sent = possible_effects(run.pk).filter(step_key__in=final)
     done = FlowStepRun.objects.filter(
         run=run, step_key__in=final, kind=StepKind.FORWARD, status=StepStatus.SUCCEEDED
     )

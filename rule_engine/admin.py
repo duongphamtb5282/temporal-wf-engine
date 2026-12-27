@@ -1,6 +1,7 @@
+from django import forms
 from django.contrib import admin
 
-from . import models
+from . import conf, models
 from .engine import service
 from .principal import Principal
 
@@ -23,8 +24,19 @@ class RecordedAdmin(admin.ModelAdmin):
         return False
 
 
+class FlowForm(forms.ModelForm):
+    def clean_runtime(self):
+        """The service refuses the same, but a form can say why."""
+        runtime = self.cleaned_data["runtime"]
+        reasons = service.why_not_on(self.instance, runtime)
+        if reasons:
+            raise forms.ValidationError(reasons)
+        return runtime
+
+
 @admin.register(models.Flow)
 class FlowAdmin(RecordedAdmin):
+    form = FlowForm
     list_display = ("scope", "slug", "enabled", "active_version")
     # Publishing a version makes it active.
     readonly_fields = ("active_version",)
@@ -32,6 +44,10 @@ class FlowAdmin(RecordedAdmin):
     def get_readonly_fields(self, request, obj=None):
         """Runs and callers know a flow by its scope and slug, so these stay."""
         return self.readonly_fields if obj is None else (*self.readonly_fields, "scope", "slug")
+
+    def get_exclude(self, request, obj=None):
+        """A flow is made on ``postgres``. Without another runtime there is nothing to choose."""
+        return None if obj is not None and conf.runtimes() else ("runtime",)
 
     def save_model(self, request, obj, form, change):
         principal = _principal(request)
@@ -113,4 +129,12 @@ class FlowRunAdmin(admin.ModelAdmin):
     list_display = ("pk", "flow", "status", "outcome", "error_code", "created_at")
     list_filter = ("status", "needs_attention", "key_state")
     exclude = ("input", "vars", "output")
-    readonly_fields = ("semantics_version", "key_state", "key_position")
+    readonly_fields = (
+        "semantics_version",
+        "key_state",
+        "key_position",
+        "runtime",
+        "runtime_run_id",
+        "runtime_ack_at",
+        "cancel_ack_at",
+    )

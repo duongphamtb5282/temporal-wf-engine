@@ -45,6 +45,7 @@ All are `RULE_ENGINE_<NAME>`. Defaults are in `rule_engine/conf.py`.
 | Secrets | `SECRET_KEYS`, `ENV_SECRETS` |
 | Approval | `REQUIRE_APPROVAL`, `APPROVE_PERMISSION` |
 | Audit | `AUDIT_PERMISSION`, `AUDIT_RETENTION_MONTHS`, `AUDIT_CLOCK_SKEW_SECONDS`, `BUILD_ID` |
+| Runtimes | `RUNTIMES`, `ADMISSION`, `MAX_PENDING_RUNS_PER_SCOPE`, `RETRY_AFTER_SECONDS` |
 | Hooks | `DISPATCHER`, `AUTHENTICATOR`, `SCOPE_RESOLVER`, `PRINCIPAL_LOADER`, `EVENT_SINK`, `TRACE_ID_PROVIDER`, `ACTION_MODULES`, `AUDIT_ANCHOR_STORE` |
 
 ## Authentication
@@ -381,6 +382,33 @@ written when the run ended. Releasing again answers 200 and changes nothing. A r
 finished is refused with 409 `KEY_NOT_RELEASABLE`; cancel it instead. Deleting such a run also frees
 the record, but leaves no event.
 
+### Choosing where runs are executed
+
+`postgres`, the runner of this package, is always there. Other runtimes are named by cluster:
+
+```python
+RULE_ENGINE_RUNTIMES = {"temporal:eu-1": {"CLASS": "myproject.runtimes.Runtime", "NAMESPACE": "flows"}}
+```
+
+Each process calls the class once, when it first needs it, with the name and a dict of the other
+entries. The class implements `RemoteRuntime` from `rule_engine/runtime.py`. A name that is not
+`temporal:<cluster>`, with only `a-z`, `0-9` and `-` in the cluster, stops the process at the start.
+
+Set the runtime of a flow in the admin or with `service.save_settings(flow, runtime="temporal:eu-1")`.
+It is refused if there is no such runtime, or with every reason why it cannot run the live version.
+A version is checked again when it goes live. The change is in the change history.
+
+- The runtime counts for new asynchronous runs. A run stays where it started, and a detached step
+  runs where its parent does. Synchronous runs always use `postgres`.
+- A start, a signal and a cancel are saved first. After the commit the runtime is told once. If it
+  does not answer, the caller still gets the normal answer and the row stays without
+  `runtime_ack_at` (for a cancel `cancel_ack_at`), so that it can be told again.
+- A signal to a run that waits for its record is kept back until the run has started.
+
+`RULE_ENGINE_ADMISSION` takes the place of `RULE_ENGINE_MAX_PENDING_RUNS_PER_SCOPE`. It is a
+`callable(scope)` that returns `None` to let an asynchronous start in, or the seconds after which to
+try again. The caller then gets 429 with `Retry-After`.
+
 ### Submitting a draft
 
 `POST flows/<slug>/submit/`, or `rule_engine.lifecycle.submit(flow, principal=principal)`, checks the
@@ -590,6 +618,11 @@ runs the new release. Flows that are already published keep running throughout. 
 published on the new release, do not go back to the previous one: it would run that flow with the
 old behaviour, without an error.
 
+Workers of the previous release also know nothing of runtimes, and would execute a run that belongs
+to another one. So give no flow a runtime other than `postgres` until every process runs the new
+release. Before you go back to the previous release, set all flows to `postgres` and wait until no
+open run has another runtime.
+
 ## Temporal runtime
 
 `rule_engine_temporal` runs flows on a Temporal cluster. It is optional: install it with
@@ -689,7 +722,7 @@ Change history: every change to a flow writes one `FlowChangeEvent` in the same 
 action (`CREATE`, `EDIT`, `SUBMIT`, `REJECT`, `PUBLISH`, `RESTORE`, `ENABLE`, `DISABLE`, `SETTINGS`), who, when, an optional reason, and
 a hash before and after. An event with a version number has the hashes of the definition of that
 version; `EDIT` with two equal hashes means that only the layout changed. An `EDIT` after a `SUBMIT` cancels it. An approval is a `PUBLISH` by the person who approved; its reason says so, or that approval was off. Any other event has the
-hashes of the settings (name, description, enabled, run permission). A change that fails or changes
+hashes of the settings (name, description, enabled, run permission, and the runtime if it is not `postgres`). A change that fails or changes
 nothing writes no event. Definitions and settings themselves are never stored in it. A reason is kept
 as typed, so do not put personal data in it.
 List the events with `GET audit/changes/?flow=<slug>`, which needs `rule_engine.audit`. It returns the

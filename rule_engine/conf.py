@@ -11,6 +11,11 @@ UNKNOWN_BUILD = "unknown"
 # Room for an image name with its digest.
 MAX_BUILD_ID_LENGTH = 200
 _BUILD_ID = re.compile(rf"[!-~]{{1,{MAX_BUILD_ID_LENGTH}}}")
+# The runtime that is always there: the runner of this package.
+POSTGRES_RUNTIME = "postgres"
+MAX_RUNTIME_LENGTH = 64
+# The cluster is part of the name, because a run ends on the cluster on which it started.
+_REMOTE_RUNTIME = re.compile(r"temporal:[a-z0-9-]+")
 
 DEFAULTS: dict[str, Any] = {
     # Limits
@@ -39,6 +44,12 @@ DEFAULTS: dict[str, Any] = {
     # scope are waiting for a worker. 0 turns the check off.
     "MAX_PENDING_RUNS_PER_SCOPE": 10000,
     "RETRY_AFTER_SECONDS": 5,
+    # ``callable(scope) -> int | None``: None lets an asynchronous start in, a number refuses it for
+    # so many seconds. It takes the place of ``MAX_PENDING_RUNS_PER_SCOPE``.
+    "ADMISSION": None,
+    # Runtimes besides ``postgres``: {"temporal:<cluster>": {"CLASS": "dotted.path", ...options}}.
+    # Each process calls the class once, with the name and a dict of the options.
+    "RUNTIMES": {},
     # Runs of one flow that may wait for the run that works on the same record
     "MAX_WAITING_RUNS_PER_KEY": 100,
     # Outbox relay (publish steps)
@@ -106,6 +117,33 @@ def build_id() -> str:
             f"RULE_ENGINE_BUILD_ID must be a text of at most {MAX_BUILD_ID_LENGTH} visible"
             " ASCII characters."
         )
+    return value
+
+
+def runtimes() -> dict[str, dict[str, Any]]:
+    """The runtimes besides ``postgres``. ``ready`` calls it too, so that a process with a setting
+    that cannot be right does not start."""
+    value = get("RUNTIMES")
+    if not isinstance(value, dict):
+        raise ImproperlyConfigured("RULE_ENGINE_RUNTIMES must be a dict.")
+    for name, entry in value.items():
+        if name == POSTGRES_RUNTIME:
+            raise ImproperlyConfigured(
+                "RULE_ENGINE_RUNTIMES cannot have postgres, which is always there."
+            )
+        if (
+            not isinstance(name, str)
+            or len(name) > MAX_RUNTIME_LENGTH
+            or not _REMOTE_RUNTIME.fullmatch(name)
+        ):
+            raise ImproperlyConfigured(
+                f"RULE_ENGINE_RUNTIMES: {name!r} must be temporal:<cluster>, where the cluster has"
+                f" only a-z, 0-9 and -, with at most {MAX_RUNTIME_LENGTH} characters in all."
+            )
+        if not isinstance(entry, dict) or not isinstance(entry.get("CLASS"), str):
+            raise ImproperlyConfigured(
+                f"RULE_ENGINE_RUNTIMES: {name} needs a CLASS, the dotted path of its class."
+            )
     return value
 
 

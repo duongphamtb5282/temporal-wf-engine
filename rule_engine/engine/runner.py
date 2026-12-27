@@ -809,8 +809,9 @@ def _principal(run: FlowRun) -> Principal | None:
 
 
 def _run_due(now: Any) -> Q:
+    """Runs of another runtime are never due here (AD-2)."""
     stale = now - timedelta(seconds=conf.get("STALE_CLAIM_SECONDS"))
-    return (
+    return Q(runtime=conf.POSTGRES_RUNTIME) & (
         Q(status=RunStatus.PENDING) & (Q(resume_at__isnull=True) | Q(resume_at__lte=now))
         | Q(
             status__in=[RunStatus.WAITING, RunStatus.FORKED, RunStatus.COMPENSATING],
@@ -830,6 +831,7 @@ def run_due_q(now: Any) -> Q:
 
 
 def _branch_due(now: Any) -> Q:
+    """It need not ask for the runtime: only this runner writes rows for branches (AD-7)."""
     stale = now - timedelta(seconds=conf.get("STALE_CLAIM_SECONDS"))
     return (
         Q(status=BranchStatus.PENDING) & (Q(resume_at__isnull=True) | Q(resume_at__lte=now))

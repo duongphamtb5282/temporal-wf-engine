@@ -16,17 +16,26 @@ to repeat."""
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from ..models import ReceiptState, StepReceipt
+from django.db.models import QuerySet
+
+from ..models import WITHOUT_EFFECT_RECEIPT_STATES, ReceiptState, StepKind, StepReceipt
+
+
+def possible_effects(run_id: Any) -> QuerySet[StepReceipt]:
+    """Of the steps themselves, not of undoing them: each attempt that took effect or may have."""
+    forward = StepReceipt.objects.filter(run_id=run_id, kind=StepKind.FORWARD)
+    return forward.exclude(state__in=WITHOUT_EFFECT_RECEIPT_STATES)
 
 
 @dataclass(frozen=True)
 class ReceiptKey:
-    """One attempt of one step."""
+    """One attempt of one step, or of undoing it."""
 
     run_id: Any
     branch_key: str
     step_key: str
     attempt: int
+    kind: str = StepKind.FORWARD
 
     def find(self) -> StepReceipt | None:
         return self._rows().first()
@@ -63,7 +72,7 @@ class ReceiptKey:
         self._uncertain().update(state=ReceiptState.DONE, saved=saved)
 
     def _uncertain(self):
-        step = {"run_id": self.run_id, "branch_key": self.branch_key, "step_key": self.step_key}
+        step = {name: value for name, value in asdict(self).items() if name != "attempt"}
         return StepReceipt.objects.filter(**step, state=ReceiptState.UNKNOWN)
 
     def _rows(self):

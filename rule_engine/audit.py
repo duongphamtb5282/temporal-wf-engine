@@ -14,6 +14,7 @@ from operator import itemgetter
 from typing import Any
 
 from . import clock, conf, tracing
+from .engine.receipts import possible_effects
 from .errors import FlowNotFound, PermissionDenied
 from .models import (
     BranchStatus,
@@ -29,7 +30,6 @@ from .models import (
     FlowVersion,
     ReceiptState,
     StepKind,
-    StepReceipt,
     StepStatus,
 )
 from .principal import Principal
@@ -222,7 +222,6 @@ def _with_unrecorded(
     recorded = {
         (step.branch, step.step, step.attempt) for _, step in steps if step.kind == StepKind.FORWARD
     }
-    receipts = StepReceipt.objects.filter(run_id=run.pk).exclude(state=ReceiptState.VOID)
     unrecorded = [
         (
             sent,
@@ -235,9 +234,9 @@ def _with_unrecorded(
                 build=build or conf.UNKNOWN_BUILD,
             ),
         )
-        for branch, step, attempt, state, build, sent in receipts.order_by("pk").values_list(
-            "branch_key", "step_key", "attempt", "state", "build_id", "created_at"
-        )
+        for branch, step, attempt, state, build, sent in possible_effects(run.pk)
+        .order_by("pk")
+        .values_list("branch_key", "step_key", "attempt", "state", "build_id", "created_at")
         if (branch, step, attempt) not in recorded
     ]
     return heapq.merge(steps, unrecorded, key=itemgetter(0))

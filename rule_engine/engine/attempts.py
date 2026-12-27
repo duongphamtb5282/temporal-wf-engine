@@ -23,7 +23,6 @@ from django.db import IntegrityError, transaction
 from pydantic import BaseModel, ValidationError
 
 from .. import clock, conf, registry, tracing
-from ..dispatch import schedule
 from ..errors import ACTION_CRASHED, ActionError, ErrorCategory, Failure
 from ..http.request_step import RequestResult, execute_request
 from ..http.retry import Outcome, decide_retry, decide_undo_retry, resume_time
@@ -41,6 +40,7 @@ from ..schema.definition import (
 from ..semantics import effects, steps, versions
 from ..semantics.paths import ReferenceMissing, resolve_structure
 from . import confirm, no_return
+from .delivery import Message, hand_over
 from .finalize import StaleClaim
 from .receipts import ReceiptKey
 from .undo import Undo, has_worked, may_work_later
@@ -224,6 +224,7 @@ def spawn_child(attempt: Attempt, *, deadline_seconds: int) -> StepOutcome:
         version_id=parent.version_id,
         semantics_version=parent.semantics_version,
         scope=parent.scope,
+        runtime=parent.runtime,
         current_step=attempt.step_key,
         input=parent.input,
         vars=attempt.vars,
@@ -243,7 +244,7 @@ def spawn_child(attempt: Attempt, *, deadline_seconds: int) -> StepOutcome:
             child.save(force_insert=True)
     except IntegrityError:
         return StepOutcome()
-    schedule("run", child.pk)
+    hand_over(Message.START, child)
     return StepOutcome()
 
 

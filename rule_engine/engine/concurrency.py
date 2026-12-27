@@ -32,10 +32,10 @@ from django.db.models import Count, Max, QuerySet
 from pydantic import ValidationError
 
 from .. import clock, conf
-from ..dispatch import schedule
 from ..errors import KeyBusy, KeyQueueFull
 from ..models import FlowRun, KeyState, RunStatus
 from ..schema.definition import parse_definition
+from .delivery import Message, hand_over
 
 logger = logging.getLogger(__name__)
 
@@ -130,13 +130,16 @@ def _start_next(flow_pk: Any, key: str) -> bool:
     if run is None:
         return False
     limits = parse_definition(run.version.definition).limits
-    FlowRun.objects.filter(pk=run.pk).update(
-        status=RunStatus.PENDING,
-        key_state=KeyState.HOLDING,
-        key_position=None,
-        deadline_at=clock.now() + timedelta(seconds=limits.deadline_seconds),
-    )
-    schedule("run", run.pk)
+    fields = {
+        "status": RunStatus.PENDING,
+        "key_state": KeyState.HOLDING,
+        "key_position": None,
+        "deadline_at": clock.now() + timedelta(seconds=limits.deadline_seconds),
+    }
+    FlowRun.objects.filter(pk=run.pk).update(**fields)
+    for name, value in fields.items():
+        setattr(run, name, value)
+    hand_over(Message.START, run)
     return True
 
 
