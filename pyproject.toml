@@ -18,11 +18,12 @@ dependencies = [
 
 [project.optional-dependencies]
 celery = ["celery>=5.3"]
+temporal = ["temporalio>=1.38"]
 dev = [
   "psycopg[binary]>=3.1", "pytest>=8", "pytest-django>=4.8", "ruff>=0.5", "temporalio>=1.38"]
 
 [tool.setuptools.packages.find]
-include = ["rule_engine", "rule_engine.*", "rule_engine_temporal", "rule_engine_temporal.*"]
+include = ["rule_engine*"]
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "tests.settings"

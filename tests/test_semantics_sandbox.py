@@ -91,14 +91,14 @@ def test_sandbox_is_active():
 # --------------------------------------------------------------- the package without Temporal
 
 
-def test_temporal_is_a_development_dependency_only():
+def test_temporal_is_an_optional_dependency_only():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     lists = {"": project["dependencies"], **project["optional-dependencies"]}
 
     assert "dynamic" not in project
     assert [
         extra for extra, names in lists.items() if any("temporalio" in name for name in names)
-    ] == ["dev"]
+    ] == ["temporal", "dev"]
 
 
 def test_no_module_imports_temporal():

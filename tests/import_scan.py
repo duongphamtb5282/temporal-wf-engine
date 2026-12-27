@@ -59,6 +59,17 @@ def imports_of(module: str, root: Path) -> list[str]:
     return list(_imports(ast.parse(path.read_text()), module, is_package=is_package))
 
 
+def names_used(module: str, root: Path) -> set[str]:
+    """Every attribute, and every name asked for with ``getattr``."""
+    names = set()
+    for node in ast.walk(ast.parse(_file_of(module, [root]).read_text())):
+        if isinstance(node, ast.Attribute):
+            names.add(node.attr)
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", "") == "getattr":
+            names |= {arg.value for arg in node.args[1:2] if isinstance(arg, ast.Constant)}
+    return names
+
+
 def modules_in(package: str, root: Path) -> list[str]:
     files = sorted((root / package.replace(".", "/")).rglob("*.py"))
     names = [".".join(file.relative_to(root).with_suffix("").parts) for file in files]

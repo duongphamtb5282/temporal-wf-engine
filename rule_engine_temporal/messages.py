@@ -14,6 +14,9 @@ SIGNAL = "deliver_signal"
 CANCEL = "cancel"
 RUN_STATE = "run_state"
 
+# Queue of the workflow. A deployment can put a prefix before the names of all its queues.
+FLOW_QUEUE = "flow"
+
 # Types of the errors that activities raise. Business failures are results, never errors.
 NOT_OWNED = "RunNotOwned"  # the run has ended, or belongs to another workflow. Not retried.
 DATABASE_UNAVAILABLE = "DatabaseUnavailable"  # retried without a limit
@@ -59,6 +62,24 @@ class SignalMessage(_Message):
     name: str
     payload: dict[str, Any]
     received_at: datetime
+
+
+class OpenStepMessage(_Message):
+    """The fields of ``runtime.OpenStep``."""
+
+    step: str
+    status: str
+    branch: str = ""
+    attempt: int = 1
+    since_ms: int = 0
+
+
+class RunStateMessage(_Message):
+    """Answer of the query ``run_state``. ``trail`` holds the finished attempts as
+    ``semantics.trail`` encodes them, in base64."""
+
+    trail: str
+    open: tuple[OpenStepMessage, ...] = ()
 
 
 # ----------------------------------------------------------------------------- activities

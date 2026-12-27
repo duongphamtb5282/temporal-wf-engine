@@ -590,6 +590,36 @@ runs the new release. Flows that are already published keep running throughout. 
 published on the new release, do not go back to the previous one: it would run that flow with the
 old behaviour, without an error.
 
+## Temporal runtime
+
+`rule_engine_temporal` runs flows on a Temporal cluster. It is optional: install it with
+`pip install "rule-engine-core[temporal]"`. Without it, the engine never needs the SDK. This release
+has the connection, the encryption and the limits; workflow and worker follow.
+
+```python
+RULE_ENGINE_TEMPORAL_CODEC_KEYS = [os.environ["FLOW_CODEC_KEY"]]  # the first encrypts
+RULE_ENGINE_TEMPORAL_TLS = {"CERT": "/tls/tls.crt", "KEY": "/tls/tls.key", "CA": "/tls/ca.crt"}
+```
+
+A runtime is `rule_engine_temporal.client.TemporalRuntime(name, options)` with the options `ADDRESS`
+(`host:port`) and `NAMESPACE`, both required. `TLS` and `TASK_QUEUE_PREFIX` replace the setting of the
+same name for one cluster. `TLS` can also have a `SERVER_NAME`. `TLS: False` connects without
+encryption and is for development only. Two environments that share a namespace need different
+values of `RULE_ENGINE_TEMPORAL_TASK_QUEUE_PREFIX`, or they take each other's work.
+
+Codec keys: make one with `openssl rand -base64 32`. Do not reuse a key of `RULE_ENGINE_SECRET_KEYS`.
+Without a key nothing connects. To rotate, first deploy the new key as the last one everywhere, and
+then as the first one. Remove an old key only after the longest run plus the retention of the
+namespace. If you lose a key, open runs cannot be read any more, so back the keys up. Temporal
+sees run ids, names of queues and activities, types of errors, times and sizes, but no value.
+
+A call waits at most 1 second (2 seconds for the state of a run) and is not repeated, because the
+row of the run is saved before. A flow is refused if a fork can run more than 1,000 activities,
+counting retries, or if an action or request may take more than 50 seconds.
+
+Tests of this package need Temporal's test server. Set `TEMPORAL_TEST_SERVER` to its path; without
+it they are skipped.
+
 ## What is implemented
 
 Step types `action`, `request` (REST and GraphQL), `decision`, `compute`, `delay`,

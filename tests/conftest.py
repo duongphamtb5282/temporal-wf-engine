@@ -1,4 +1,5 @@
 from datetime import timedelta
+from importlib.util import find_spec
 from urllib.parse import urlsplit
 
 import pytest
@@ -15,6 +16,9 @@ from . import actions
 from .fakes import FakeSender
 from .flows import with_declared_undo
 from .second_person import publish
+
+if find_spec("temporalio") is None:  # an optional extra, which the engine must not need
+    collect_ignore_glob = ["test_temporal_*.py", "test_semantics_sandbox.py"]
 
 SCOPE = "acme"
 PRINCIPAL = Principal(kind="user", id="7", permissions=frozenset({"flows.run"}))
