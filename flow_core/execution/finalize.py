@@ -1,11 +1,12 @@
 """The one place where a run ends."""
 
+from collections.abc import Callable
 from typing import Any
 
 from django.db import transaction
 
 from flow_common import clock, conf, events, tracing
-from flow_common.errors import Failure
+from flow_common.errors import RUNTIME_LOST, ErrorCategory, Failure
 
 from ..audit import seal as audit
 from ..domain.semantics.trail import Trail
@@ -19,12 +20,18 @@ class StaleClaim(Exception):
 
 
 def end_run(
-    run: FlowRun, epoch: int, status: str, *, trail: Trail | None = None, **fields: Any
+    run: FlowRun,
+    epoch: int,
+    status: str,
+    *,
+    trail: Trail | None = None,
+    export_steps: Callable[[], None] | None = None,
+    **fields: Any,
 ) -> None:
     """End ``run`` with ``status``, seal its trail and tell the host once, after the commit.
 
     If the trail cannot be written, the run does not end either. A runtime without rows for steps
-    and branches hands them over in ``trail``.
+    and branches hands them over in ``trail``, and exports their spans in ``export_steps``.
 
     ``epoch`` is the claim under which the caller works. If another worker has the run by now,
     or the run has ended, this raises ``StaleClaim`` and the caller's transaction, if there is
@@ -44,14 +51,17 @@ def end_run(
         else:
             audit.seal_given(run, trail)
         concurrency.leave(run)
-        announce(run)
+        announce(run, export_steps)
 
 
-def announce(run: FlowRun) -> None:
+def announce(run: FlowRun, export_steps: Callable[[], None] | None = None) -> None:
     """Tell the host after the commit that ``run`` has ended, and export the span of the run.
-    Both may hear of one run more than once."""
+    Both may hear of one run more than once. The spans of the steps leave after the event and
+    before the span of the run."""
     failed_undo = run.status == RunStatus.COMPENSATION_FAILED
     events.emit(events.RUN_COMPENSATION_FAILED if failed_undo else events.RUN_COMPLETED, run.pk)
+    if export_steps is not None:
+        export_steps()
     _export_span(run)
 
 
@@ -65,6 +75,23 @@ def end_waiting_run(run: FlowRun, failure: Failure, **fields: Any) -> None:
         error_code=failure.code,
         error_category=failure.category.value,
         **fields,
+    )
+
+
+def end_lost_run(run: FlowRun, *, trail: Trail) -> None:
+    """End a run that its runtime does not know any more.
+
+    A run that was being undone ends ``COMPENSATION_FAILED``: some of it is undone and some is not,
+    which ``FAILED`` would hide, and hosts wait for the event that comes with it."""
+    undoing = run.status == RunStatus.COMPENSATING
+    end_run(
+        run,
+        run.claim_epoch,
+        RunStatus.COMPENSATION_FAILED if undoing else RunStatus.FAILED,
+        trail=trail,
+        error_code=RUNTIME_LOST,
+        error_category=ErrorCategory.INTERNAL.value,
+        needs_attention=True,
     )
 
 

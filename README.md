@@ -722,8 +722,8 @@ old behaviour, without an error.
 
 `flow_temporal` runs flows on a Temporal cluster. It is optional: install it with
 `pip install "temporal-wf-engine[temporal]"`. Without it, the engine never needs the SDK. This release
-has the connection, the encryption, the limits and the nine activities
-(`flow_temporal/activities.py`); workflow and worker follow.
+has the connection, the encryption, the limits, the nine activities (`flow_temporal/activities.py`)
+and the workflow (`flow_temporal/workflow.py`); the worker command follows.
 
 ```python
 FLOW_TEMPORAL_CODEC_KEYS = [os.environ["FLOW_CODEC_KEY"]]  # the first encrypts
@@ -746,8 +746,83 @@ A call waits at most 1 second (2 seconds for the state of a run) and is not repe
 row of the run is saved before. A flow is refused if a fork can run more than 1,000 activities,
 counting retries, or if an action or request may take more than 50 seconds.
 
+`FlowRunWorkflow` runs a published flow with the same rules as the Postgres runner. It has no
+settings. Its worker and those of its activities listen to queues that differ only in the last word:
+`flow`, `effects` and `requests`, each after the same prefix. Beyond the limits of the flow itself, a
+step fails with `PAYLOAD_TOO_LARGE` if its input or its result has more than 256 KB as JSON, if the
+variables of the run have more than 1 MB, or if the branches of one fork exchange more than 20 MB.
+`on_error` can handle that, and a step that did take effect is undone. A step whose worker is lost six
+times fails with `RUN_ABANDONED` unless the database knows its result, or with `REQUEST_OUTCOME_UNKNOWN`
+if a request may have been sent. An undo that is lost six times
+leaves the run as `COMPENSATION_FAILED`, unless the database shows that an action did it. While the
+database is away, a run waits and uses up no attempts. A change to the order of what the workflow
+does, or to these sizes, needs `workflow.patched`, or runs in progress stop with an error.
+
+### The sweeper
+
+Add `flow_temporal` to `INSTALLED_APPS` and run at least one sweeper, better two on different
+hosts. Without it, a start, signal or cancel that did not reach its runtime is never sent again.
+
+```bash
+python manage.py flow_temporal_sweeper         # until SIGTERM
+python manage.py flow_temporal_sweeper --once  # one round, for cron
+```
+
+- **It tells a runtime again what it has not acknowledged**, the oldest first within a scope and in
+  turn between scopes. A row that fails comes back after a minute, behind the others. A row younger
+  than `FLOW_TEMPORAL_RESEND_AFTER_SECONDS` (5) is left to the process that wrote it. At most
+  `FLOW_TEMPORAL_RESENDS_PER_SECOND` (200) go to one runtime, from all sweepers together.
+- **It probes each runtime every 10 seconds** and writes down outages in `RuntimeOutage`. An outage
+  begins at the last good probe, or at the first bad one if the sweeper was away before. It ends at
+  the next good probe. A runtime that refuses us, for example because a certificate has run out,
+  is out too. An error in our own settings is no outage. Both are errors in the log at once.
+- **It ends lost runs.** An open run is looked up every `FLOW_TEMPORAL_CHECK_AFTER_SECONDS`
+  (300), at most `FLOW_TEMPORAL_CHECKS_PER_SECOND` (50) a second. If its runtime does not know
+  it any more, or has closed it, the run ends `FAILED` with the code `RUNTIME_LOST` and
+  `needs_attention`, or `COMPENSATION_FAILED` if it was being undone. Its trail has the steps of which
+  there is a receipt. Look at them before you start a new run.
+
+No run is ended during an outage or in the 300 seconds after it. If three or more runs are missing
+and they are more than a fifth of those looked up (up to 50), none of them is ended and an error is
+logged: a cluster that was restored without its data would otherwise end every run. Clear
+`runtime_ack_at` and `runtime_run_id` of the runs to start them again, or set
+`FLOW_TEMPORAL_MAX_LOST_SHARE` (0.2) to 1 until they are ended. Keep a runtime in
+`FLOW_RUNTIMES` until its last run has ended, or nobody looks after its runs.
+
+### The worker
+
+```bash
+python manage.py flow_temporal_worker --queues flow,effects,requests --threads 20
+python manage.py flow_temporal_worker --verify   # before a rollout
+```
+
+`flow` runs the workflow, `effects` the actions, the outbox and the end of a run, `requests` the
+outbound HTTP. A connector that needs a rate limit or isolation is named in
+`FLOW_TEMPORAL_CONNECTOR_QUEUES`; its requests go to `requests.<connector>`, which needs workers of
+its own. Run each queue as its own deployment with at least two processes. `--threads` counts for each
+activity queue, and all of them together must fit the connection budget of the database. On SIGTERM
+a worker takes no more work and lets what runs finish, for at most 75 seconds: give the pod 105.
+
+A worker does not start without a codec key, nor without `FLOW_SCOPE_CONTEXT` if the host has a
+`FLOW_SCOPE_RESOLVER` of its own. `--verify` replays the histories of the latest runs with the new
+code, takes no work, and fails if one would be decided differently. Run it inside the cell, where
+the key is, and stop the rollout if it fails.
+
 Tests of this package need Temporal's test server. Set `TEMPORAL_TEST_SERVER` to its path; without
 it they are skipped.
+
+### Temporal on a developer's machine
+
+```bash
+export FLOW_CODEC_KEY=$(openssl rand -base64 32)   # or put it in .env, and keep it
+docker compose --profile temporal up -d --build
+```
+
+This starts the test database, a Temporal server with its own database and schema, the namespace
+`default`, the read-only UI on http://localhost:8080, and a migration, a worker and a sweeper of the
+engine from `docker/host/settings.py`. The frontend listens on `localhost:7233`. It has no TLS and
+default passwords, so do not use it for anything else. A new `FLOW_CODEC_KEY` cannot read the runs
+of the old one.
 
 ## What is implemented
 
@@ -846,15 +921,15 @@ TO-1..TO-28) use the defaults documented in the design.
 
 ## Local environment
 
-Copy `.env.example` to `.env` and export it before `runserver`. Unset variables use the defaults below. The engine database is `rule_engine` on port `5433`. The Saleor database on the same Postgres is a different database and stays empty of flow rows.
+Copy `.env.example` to `.env` and export it before `runserver`. Unset variables use the defaults below. The engine database is `postgres` on port `5434`, user and password `postgres`. The Saleor database on the same Postgres is a different database and stays empty of flow rows.
 
 | Variable | Default when unset | Used by |
 |---|---|---|
 | `FLOW_TEST_DB_HOST` | `localhost` | `tests.settings` |
-| `FLOW_TEST_DB_PORT` | `5433` | `tests.settings` |
-| `FLOW_TEST_DB_NAME` | `rule_engine` | `tests.settings` |
-| `FLOW_TEST_DB_USER` | `rule_engine` | `tests.settings` |
-| `FLOW_TEST_DB_PASSWORD` | `rule_engine` | `tests.settings` |
+| `FLOW_TEST_DB_PORT` | `5434` | `tests.settings` |
+| `FLOW_TEST_DB_NAME` | `postgres` | `tests.settings` |
+| `FLOW_TEST_DB_USER` | `postgres` | `tests.settings` |
+| `FLOW_TEST_DB_PASSWORD` | `postgres` | `tests.settings` |
 | `FLOW_FERNET_KEY` | a new key every process | `tests.settings` `SECRET_KEYS`. Set this or secrets written by `set_secret` cannot be decrypted after a restart |
 | `FLOW_HTTP_SENDER` | `tests.fakes.FakeSender` | Set `flow_integrations.http.sender.RequestsSender` to call Saleor for real |
 | `SALEOR_TOKEN` | empty | Loaded into `FLOW_ENV_SECRETS` as `SALEOR_TOKEN` for a profile ref `{"provider": "env", "name": "SALEOR_TOKEN"}` |
@@ -889,7 +964,7 @@ conditional updates). One command runs lint, a check for missing migrations, a c
 scripts/check.sh
 ```
 
-It starts the bundled database (postgres:16 on localhost:5433) if it is not reachable, and leaves
+It starts the bundled database (postgres:16 on localhost:5434) if it is not reachable, and leaves
 it running. With another `FLOW_TEST_DB_HOST` or `_PORT`, start that database yourself. The
 script exits with 1 if any part fails, and names the parts. Set `PYTHON` if the environment is not
 in `.venv`. To run one test file, start the database yourself:

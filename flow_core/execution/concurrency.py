@@ -131,11 +131,13 @@ def _start_next(flow_pk: Any, key: str) -> bool:
     if run is None:
         return False
     limits = parse_definition(run.version.definition).limits
+    now = clock.now()
     fields = {
         "status": RunStatus.PENDING,
         "key_state": KeyState.HOLDING,
         "key_position": None,
-        "deadline_at": clock.now() + timedelta(seconds=limits.deadline_seconds),
+        "runtime_queued_at": now,
+        "deadline_at": now + timedelta(seconds=limits.deadline_seconds),
     }
     FlowRun.objects.filter(pk=run.pk).update(**fields)
     for name, value in fields.items():

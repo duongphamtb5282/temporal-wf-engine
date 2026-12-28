@@ -120,7 +120,9 @@ def _hidden_reads(tree: ast.AST) -> Iterable[str]:
         if isinstance(node, ast.Attribute) and node.attr in IMPURE_MEMBERS:
             yield node.attr
         elif isinstance(node, ast.Name) and node.id in IMPURE_BUILTINS:
-            yield node.id
+            # A field or variable that only has such a name reads nothing.
+            if isinstance(node.ctx, ast.Load):
+                yield node.id
         elif isinstance(node, ast.Call) and getattr(node.func, "id", "") == "getattr":
             names = [arg.value for arg in node.args[1:2] if isinstance(arg, ast.Constant)]
             yield from (name for name in names if name in IMPURE_MEMBERS)

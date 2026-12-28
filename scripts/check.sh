@@ -43,8 +43,8 @@ PY
 
 # Only when the settings point at the address of the bundled database.
 start_database() {
-  case "${FLOW_TEST_DB_HOST:-localhost}:${FLOW_TEST_DB_PORT:-5433}" in
-    localhost:5433 | 127.0.0.1:5433) docker compose up -d --wait && database_is_reachable ;;
+  case "${FLOW_TEST_DB_HOST:-localhost}:${FLOW_TEST_DB_PORT:-5434}" in
+    localhost:5434 | 127.0.0.1:5434) docker compose up -d --wait && database_is_reachable ;;
     *) false ;;
   esac
 }

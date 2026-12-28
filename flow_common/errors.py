@@ -44,6 +44,8 @@ class FlowErrorCode(str, Enum):  # noqa: UP042
 
 
 ACTION_CRASHED = "ACTION_CRASHED"
+# The runtime does not know an open run any more, or has ended it without telling.
+RUNTIME_LOST = "RUNTIME_LOST"
 MAX_CODE_LENGTH = 100
 
 

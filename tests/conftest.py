@@ -191,3 +191,18 @@ def die(on_send):
         on_send(action, path=path)
 
     return use
+
+
+@pytest.fixture(scope="session")
+def temporal():
+    """Temporal's test server with workers, for all tests that need it."""
+    pytest.importorskip("temporalio", reason="the SDK of Temporal is not installed")
+    # Not at the top: the tests of the engine itself run without the SDK (AD-39).
+    from .temporal_server import TEST_SERVER
+    from .temporal_world import Temporal
+
+    if not TEST_SERVER.exists():
+        pytest.skip("no Temporal test server: set TEMPORAL_TEST_SERVER to its path")
+    running = Temporal(str(TEST_SERVER))
+    yield running
+    running.close()

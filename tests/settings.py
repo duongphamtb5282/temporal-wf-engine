@@ -12,15 +12,16 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.admin",
     "flow_core",
+    "flow_temporal",
 ]
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get("FLOW_TEST_DB_NAME", "rule_engine"),
-        "USER": os.environ.get("FLOW_TEST_DB_USER", "rule_engine"),
-        "PASSWORD": os.environ.get("FLOW_TEST_DB_PASSWORD", "rule_engine"),
+        "NAME": os.environ.get("FLOW_TEST_DB_NAME", "postgres"),
+        "USER": os.environ.get("FLOW_TEST_DB_USER", "postgres"),
+        "PASSWORD": os.environ.get("FLOW_TEST_DB_PASSWORD", "postgres"),
         "HOST": os.environ.get("FLOW_TEST_DB_HOST", "localhost"),
-        "PORT": os.environ.get("FLOW_TEST_DB_PORT", "5433"),
+        "PORT": os.environ.get("FLOW_TEST_DB_PORT", "5434"),
     }
 }
 CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}

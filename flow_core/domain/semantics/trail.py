@@ -8,6 +8,7 @@ To add a field, append it to its dataclass with a default and raise ``FORMAT``. 
 stay readable, because the bit of the new field is never set in them. Never remove a field,
 move one, change a default, or change ``KNOWN_TEXTS``: stored trails depend on them."""
 
+import re
 from collections.abc import Iterator
 from dataclasses import MISSING, Field, dataclass, fields
 from typing import Any
@@ -25,6 +26,15 @@ UNKNOWN = "UNKNOWN"
 
 class TrailError(ValueError):
     """The bytes are not a trail that this release can read."""
+
+# Actions and services choose their error codes, so one may really be a sentence with values.
+_CODE = re.compile(r"[\w.:/-]*", re.ASCII)
+NOT_A_CODE = "NOT_A_CODE"
+
+
+def safe_code(value: str) -> str:
+    """What a trail may keep of an error code."""
+    return value if _CODE.fullmatch(value) else NOT_A_CODE
 
 
 @dataclass(frozen=True)

@@ -8,7 +8,7 @@ disable, enable or restore a flow takes ``FLOW_OPERATE_PERMISSION``.
 """
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 from uuid import UUID
@@ -31,6 +31,7 @@ from flow_core.authoring import lifecycle
 from flow_core.authoring.diff import Change
 from flow_core.domain.schema.validate import check_definition
 from flow_core.execution import service
+from flow_core.execution.observe import observe
 from flow_core.models import (
     OPEN_VERSION_STATUSES,
     Flow,
@@ -463,6 +464,31 @@ def runs(request: HttpRequest, principal: Principal, scope: str) -> JsonResponse
     return JsonResponse({"runs": [serialize_run(run) for run in items], "next_before": next_before})
 
 
+def _steps(run: FlowRun) -> list[dict[str, Any]]:
+    """From the step rows of a Postgres run. A run on a runtime of its own has none: its steps
+    come from the runtime while it is open and from its trail once it has ended (ADR 0043)."""
+    if run.runtime == conf.POSTGRES_RUNTIME:
+        return [_serialize_step(run, row) for row in run.steps.all()]
+    return [
+        {
+            "step": each.step,
+            "branch": each.branch,
+            "kind": each.kind,
+            "attempt": each.attempt,
+            "status": each.status,
+            "error_code": each.error_code,
+            "http_status": each.http_status,
+            "duration_ms": each.duration_ms,
+            "retry_delay_ms": each.retry_delay_ms,
+            "next": each.next_step,
+            "started_at": (run.created_at + timedelta(milliseconds=each.at_ms)).isoformat(),
+            "claimed_by": "",
+            "span_id": tracing.span_id(run.pk, each.branch, each.step, each.kind, each.attempt),
+        }
+        for each in observe(run).trail.steps
+    ]
+
+
 def _serialize_step(run: FlowRun, row: FlowStepRun) -> dict[str, Any]:
     return {
         "step": row.step_key,
@@ -487,8 +513,7 @@ def run_steps(request: HttpRequest, principal: Principal, scope: str, run_id: st
     run = FlowRun.objects.select_related("flow", "version").filter(pk=run_id, scope=scope).first()
     if run is None:
         return _json_error(FlowErrorCode.NOT_FOUND.value, "Run not found.", 404)
-    steps = [_serialize_step(run, row) for row in run.steps.all()]
-    return JsonResponse({"run": serialize_run(run), "steps": steps})
+    return JsonResponse({"run": serialize_run(run), "steps": _steps(run)})
 
 
 @require_http_methods(["GET"])
@@ -532,13 +557,13 @@ def run_trace(request: HttpRequest, principal: Principal, scope: str, run_id: st
             "outbox": [_serialize_outbox(row) for row in run.outbox.order_by("pk")],
             "traceparent": tracing.format_traceparent(run.trace_id, run.parent_span_id or "0" * 16),
             "parent_span_id": run.parent_span_id,
-            "steps": [_serialize_step(run, row) for row in run.steps.all()],
+            "steps": _steps(run),
             "signals": signals,
             "children": [
                 {
                     "run": serialize_run(child),
                     "relation": "detached" if child.parent_run_id == run.pk else "replay",
-                    "steps": [_serialize_step(child, row) for row in child.steps.all()],
+                    "steps": _steps(child),
                 }
                 for child in children
             ],

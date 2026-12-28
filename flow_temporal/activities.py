@@ -555,9 +555,7 @@ def finalize_run(call: FinalizeCall) -> None:
             # Ended before, and maybe the worker died before the event left. A run that another
             # end took, such as the reconciler, has told the host itself.
             if run.status == call.status:
-                finalize.announce(run)
-                for step in _steps(given):
-                    _export_span(run, step)
+                finalize.announce(run, functools.partial(_export_steps, run, given))
             return
         for signal in call.consumed_signals:
             FlowSignal.objects.filter(run=run, pk=signal.id, consumed_at__isnull=True).update(
@@ -570,6 +568,7 @@ def finalize_run(call: FinalizeCall) -> None:
             run.claim_epoch,
             call.status,
             trail=given,
+            export_steps=functools.partial(_export_steps, run, given),
             outcome=call.outcome,
             output=call.output,
             error_code=failure.code if failure else "",
@@ -577,13 +576,13 @@ def finalize_run(call: FinalizeCall) -> None:
             failed_step=call.failed_step,
             needs_attention=call.needs_attention,
         )
-        for step in _steps(given):
-            _export_span(run, step)
 
 
-def _steps(given: trails.Trail) -> Iterator[trails.Step]:
-    if conf.get_hook("TRACE_EXPORTER") is not None:
-        yield from given.steps
+def _export_steps(run: FlowRun, given: trails.Trail) -> None:
+    if conf.get_hook("TRACE_EXPORTER") is None:
+        return
+    for step in given.steps:
+        _export_span(run, step)
 
 
 def _export_span(run: FlowRun, step: trails.Step) -> None:

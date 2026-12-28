@@ -4,6 +4,7 @@ import uuid
 
 from django.db import models
 from django.db.models import F, Q
+from django.db.models.functions import Coalesce
 
 from flow_common import conf
 from flow_common.errors import ImmutableVersionError
@@ -206,6 +207,16 @@ TERMINAL_RUN_STATUSES = (
 )
 
 
+# A runtime knows a run in one of these, or should.
+STARTED_RUN_STATUSES = (
+    RunStatus.PENDING,
+    RunStatus.RUNNING,
+    RunStatus.WAITING,
+    RunStatus.FORKED,
+    RunStatus.COMPENSATING,
+)
+
+
 class JoinState(models.TextChoices):
     NONE = "NONE"
     OPEN = "OPEN"
@@ -231,7 +242,7 @@ class FlowRun(models.Model):
     version = models.ForeignKey(FlowVersion, on_delete=models.PROTECT, related_name="runs")
     semantics_version = models.SmallIntegerField(default=1, db_default=1)
     scope = models.CharField(max_length=100)
-    # Set at the start and never changed (AD-2). The next four are only used by a runtime other
+    # Set at the start and never changed (AD-2). The next five are only used by a runtime other
     # than ``postgres``.
     runtime = models.CharField(
         max_length=conf.MAX_RUNTIME_LENGTH,
@@ -241,6 +252,9 @@ class FlowRun(models.Model):
     # When the runtime accepted the start, and the cancel. See ``engine/delivery.py``.
     runtime_ack_at = models.DateTimeField(null=True, blank=True)
     cancel_ack_at = models.DateTimeField(null=True, blank=True)
+    # The place of the run among those that the sweeper tells the runtime about, if it is not
+    # ``created_at``. In the future while a sweeper works on the run, or after an error.
+    runtime_queued_at = models.DateTimeField(null=True, blank=True)
     # What the runtime calls the execution that owns the run. Empty until that has begun.
     runtime_run_id = models.CharField(max_length=64, blank=True, default="", db_default="")
     status = models.CharField(max_length=20, choices=RunStatus.choices, default=RunStatus.PENDING)
@@ -344,6 +358,27 @@ class FlowRun(models.Model):
                     resume_at__isnull=True,
                     runtime=conf.POSTGRES_RUNTIME,
                 ),
+            ),
+            # For the sweeper of the other runtimes: what they were not told, and which runs it has not
+            # seen there for the longest time.
+            models.Index(
+                F("runtime"),
+                F("scope"),
+                Coalesce("runtime_queued_at", "created_at"),
+                name="flowrun_remote_untold",
+                condition=~Q(runtime=conf.POSTGRES_RUNTIME)
+                & Q(status__in=STARTED_RUN_STATUSES)
+                & (
+                    Q(runtime_ack_at__isnull=True)
+                    | Q(cancel_requested=True, cancel_ack_at__isnull=True)
+                ),
+            ),
+            models.Index(
+                F("runtime"),
+                Coalesce("heartbeat_at", "runtime_ack_at"),
+                name="flowrun_remote_seen",
+                condition=~Q(runtime=conf.POSTGRES_RUNTIME)
+                & Q(status__in=STARTED_RUN_STATUSES, runtime_ack_at__isnull=False),
             ),
             models.Index(
                 fields=["scope"],
@@ -542,8 +577,29 @@ class RuntimeOutage(models.Model):
         ]
 
 
+class RuntimeBudget(models.Model):
+    """How much one kind of work all sweepers together have done for a runtime, as a time: until
+    then the allowed rate is used up."""
+
+    runtime = models.CharField(max_length=conf.MAX_RUNTIME_LENGTH)
+    work = models.CharField(max_length=20)
+    used_until = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["runtime", "work"], name="runtimebudget_runtime_work")
+        ]
+
+
 class FlowSignal(models.Model):
     run = models.ForeignKey(FlowRun, on_delete=models.CASCADE, related_name="signals")
+    # Copies from the run, so that the index of what a runtime was not told can hold them.
+    runtime = models.CharField(
+        max_length=conf.MAX_RUNTIME_LENGTH,
+        default=conf.POSTGRES_RUNTIME,
+        db_default=conf.POSTGRES_RUNTIME,
+    )
+    scope = models.CharField(max_length=100, default="", db_default="")
     name = models.CharField(max_length=64)
     payload = models.JSONField(default=dict)
     dedupe_key = models.CharField(max_length=200)
@@ -553,12 +609,23 @@ class FlowSignal(models.Model):
     consumed_at = models.DateTimeField(null=True, blank=True)
     # When the runtime of the run accepted it. Stays empty on ``postgres``, which reads this row.
     runtime_ack_at = models.DateTimeField(null=True, blank=True)
+    # As in ``FlowRun``, if it is not ``received_at``.
+    runtime_queued_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
                 fields=["run", "name", "dedupe_key"], name="flowsignal_run_name_dedupe"
             )
+        ]
+        indexes = [
+            models.Index(
+                F("runtime"),
+                F("scope"),
+                Coalesce("runtime_queued_at", "received_at"),
+                name="flowsignal_remote_untold",
+                condition=~Q(runtime=conf.POSTGRES_RUNTIME) & Q(runtime_ack_at__isnull=True),
+            ),
         ]
 
 

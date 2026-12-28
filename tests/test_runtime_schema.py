@@ -38,6 +38,8 @@ DEFAULTS = {
     ("flow_core_flowsteprun", "checks"): "''::text",
     ("flow_core_flowsteprun", "build_id"): "''::character varying",
     ("flow_core_stepreceipt", "kind"): "'FORWARD'::character varying",
+    ("flow_core_flowsignal", "runtime"): "'postgres'::character varying",
+    ("flow_core_flowsignal", "scope"): "''::character varying",
     ("flow_core_stepreceipt", "build_id"): "''::character varying",
     ("flow_core_flowaudit", "transaction_id"): "0",
     ("flow_core_flowchangeevent", "transaction_id"): "0",

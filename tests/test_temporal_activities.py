@@ -699,7 +699,7 @@ def test_finalize_frees_the_key_and_tells_the_host_before_the_spans(
 
     assert FlowRun.objects.get(pk=first.pk).key_state == ""
     assert FlowRun.objects.get(pk=second.pk).status != RunStatus.QUEUED
-    assert heard == ["run.completed", "run", "work"]
+    assert heard == ["run.completed", "work", "run"]
 
 
 # -------------------------------------------------------------------------- errors and threads

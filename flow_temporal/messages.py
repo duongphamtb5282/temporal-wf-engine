@@ -1,7 +1,10 @@
 """What the client, the workflow and the activities tell each other.
 
 Stored histories hold these models for as long as a run lasts. So a field is only ever added,
-with a default, and never renamed or removed. No Django in here: the workflow imports it."""
+with a default, and never renamed or removed. No Django in here: the workflow imports it.
+
+The workflow measures the size of ``StepCall`` and ``StepResult`` and decides by it (AD-8). A new
+field changes that size, so for these two it also needs ``workflow.patched``."""
 
 from datetime import datetime
 from enum import StrEnum
@@ -54,6 +57,8 @@ class RunInput(_Message):
     created_at: datetime
     deadline_at: datetime
     limits: EngineLimits
+    # Connectors whose requests go to a queue of their own, ``requests.<connector>``.
+    connector_queues: tuple[str, ...] = ()
     # Where the workflow goes on after it continued as new. It alone reads and writes this.
     progress: dict[str, Any] | None = None
 

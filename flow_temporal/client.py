@@ -23,6 +23,7 @@ from temporalio.exceptions import TemporalError, WorkflowAlreadyStartedError
 from temporalio.runtime import Runtime as SdkRuntime
 from temporalio.runtime import TelemetryConfig
 from temporalio.service import RetryConfig, RPCError, RPCStatusCode, TLSConfig
+from temporalio.worker import Replayer
 
 from flow_common import conf as engine_conf
 from flow_core.domain.schema.definition import FlowDefinition
@@ -155,6 +156,15 @@ class TemporalRuntime:
     def task_queue(self, name: str) -> str:
         return f"{self._queue_prefix}{name}"
 
+    def replayer(self, workflows: list[type]) -> Replayer:
+        """Replays histories of this cluster. They can be read only with its keys and under
+        its namespace."""
+        return Replayer(
+            workflows=workflows,
+            namespace=self._cluster.namespace,
+            data_converter=data_converter(self._cluster.codec_keys),
+        )
+
     async def connection(self) -> Client:
         """A connection of its own for a worker, in the event loop of the caller. It repeats
         failed calls, so that a worker does not lose the result of a step."""
@@ -225,6 +235,7 @@ def _run_input(run: FlowRun) -> messages.RunInput:
         input=run.input,
         vars=run.vars,
         start_step=run.detached_step or definition["start"],
+        connector_queues=tuple(conf.get("CONNECTOR_QUEUES")),
         detached_step=run.detached_step,
         semantics_version=run.semantics_version,
         created_at=run.created_at,

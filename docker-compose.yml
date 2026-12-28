@@ -1,14 +1,144 @@
+# `docker compose up -d` starts only the test database of the engine.
+# `docker compose --profile temporal up -d --build` starts Temporal and the engine beside it.
+# For a developer's machine only: no TLS, default passwords, ports on localhost.
+x-temporal-db: &temporal-db-env
+  DB: postgres12
+  DB_PORT: "5432"
+  POSTGRES_SEEDS: temporal-db
+  POSTGRES_USER: postgres
+  POSTGRES_PWD: postgres
+
+x-engine: &engine
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: temporal-wf-engine:local
+  profiles: [temporal]
+  environment:
+    FLOW_DB_HOST: postgres
+    FLOW_DB_PORT: "5432"
+    FLOW_DB_NAME: postgres
+    FLOW_DB_USER: postgres
+    FLOW_DB_PASSWORD: postgres
+    FLOW_TEMPORAL_ADDRESS: temporal:7233
+    # openssl rand -base64 32. The worker and the sweeper do not start without it.
+    FLOW_CODEC_KEY: ${FLOW_CODEC_KEY:-}
+    FLOW_FERNET_KEY: ${FLOW_FERNET_KEY:-}
+
 services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: rule_engine
-      POSTGRES_PASSWORD: rule_engine
-      POSTGRES_DB: rule_engine
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5434:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rule_engine"]
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 2s
       timeout: 3s
       retries: 20
+
+  temporal-db:
+    image: postgres:16
+    profiles: [temporal]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - temporal-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  temporal-schema:
+    image: temporalio/admin-tools:${TEMPORAL_ADMINTOOLS_VERSION:-1.32.4}
+    profiles: [temporal]
+    depends_on:
+      temporal-db:
+        condition: service_healthy
+    environment: *temporal-db-env
+    volumes:
+      - ./docker/temporal:/scripts:ro
+    entrypoint: ["/bin/sh", "/scripts/setup-schema.sh"]
+
+  temporal:
+    image: temporalio/server:${TEMPORAL_VERSION:-1.32.4}
+    profiles: [temporal]
+    depends_on:
+      temporal-schema:
+        condition: service_completed_successfully
+    environment:
+      <<: *temporal-db-env
+      DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/local.yaml
+    volumes:
+      - ./docker/temporal/dynamicconfig.yaml:/etc/temporal/config/dynamicconfig/local.yaml:ro
+    ports:
+      - "127.0.0.1:7233:7233"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z $$(hostname -i) 7233"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  temporal-namespace:
+    image: temporalio/admin-tools:${TEMPORAL_ADMINTOOLS_VERSION:-1.32.4}
+    profiles: [temporal]
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      NAMESPACE: default
+    volumes:
+      - ./docker/temporal:/scripts:ro
+    entrypoint: ["/bin/sh", "/scripts/create-namespace.sh"]
+
+  temporal-ui:
+    image: temporalio/ui:${TEMPORAL_UI_VERSION:-2.56.4}
+    profiles: [temporal]
+    depends_on:
+      temporal-namespace:
+        condition: service_completed_successfully
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      # For operators, read-only (AD-12). Payloads show encrypted.
+      TEMPORAL_DISABLE_WRITE_ACTIONS: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  flow-migrate:
+    <<: *engine
+    command: ["python", "-m", "django", "migrate", "--noinput"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # One container for all queues is enough here. In production each queue has its own.
+  flow-worker:
+    <<: *engine
+    command: ["python", "-m", "django", "flow_temporal_worker", "--threads", "10"]
+    depends_on:
+      flow-migrate:
+        condition: service_completed_successfully
+      temporal-namespace:
+        condition: service_completed_successfully
+    stop_grace_period: 105s
+    restart: on-failure
+
+  flow-sweeper:
+    <<: *engine
+    command: ["python", "-m", "django", "flow_temporal_sweeper"]
+    depends_on:
+      flow-migrate:
+        condition: service_completed_successfully
+      temporal-namespace:
+        condition: service_completed_successfully
+    stop_grace_period: 40s
+    restart: on-failure
+
+volumes:
+  temporal-db:

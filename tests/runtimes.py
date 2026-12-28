@@ -20,6 +20,8 @@ class FakeRuntime:
         self.error = None
         self.reasons = []
         self.closed = set()
+        # What ``describe`` answers.
+        self.state = RunState(Trail())
 
     def start(self, run):
         self._call("start", run)
@@ -32,7 +34,7 @@ class FakeRuntime:
 
     def describe(self, run):
         self._call("describe", run)
-        return RunState(Trail())
+        return self.state
 
     def unsupported(self, definition):
         return list(self.reasons)

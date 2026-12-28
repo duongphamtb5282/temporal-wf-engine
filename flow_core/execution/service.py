@@ -600,7 +600,7 @@ def _cancel_started_run(
         if run.status == RunStatus.COMPENSATING:
             raise NotCancellable("The run is already being rolled back.")
         _record_control(run, ControlAction.CANCEL, principal, reason)
-        fields: dict[str, Any] = {"cancel_requested": True}
+        fields: dict[str, Any] = {"cancel_requested": True, "runtime_queued_at": clock.now()}
         if run.runtime == conf.POSTGRES_RUNTIME and run.status in runtimes.WOKEN_BY_CANCEL:
             fields["resume_at"] = clock.now()
         FlowRun.objects.filter(pk=run.pk).update(**fields)
@@ -724,6 +724,8 @@ def send_signal(
         with transaction.atomic():
             signal = FlowSignal.objects.create(
                 run=run,
+                runtime=run.runtime,
+                scope=run.scope,
                 name=name,
                 payload=clean,
                 dedupe_key=key,

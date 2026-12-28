@@ -141,4 +141,5 @@ class FlowRunAdmin(admin.ModelAdmin):
         "runtime_run_id",
         "runtime_ack_at",
         "cancel_ack_at",
+        "runtime_queued_at",
     )

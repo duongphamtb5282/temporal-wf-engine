@@ -5,6 +5,7 @@ import base64
 import binascii
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
@@ -23,6 +24,22 @@ DEFAULTS: dict[str, Any] = {
     # Put before the name of every task queue. Two environments that share a namespace need
     # different ones, or they take each other's work.
     "TASK_QUEUE_PREFIX": "",
+    # Connectors that need a rate limit or isolation. Their requests go to the queue
+    # ``requests.<connector>``, which needs workers of its own.
+    "CONNECTOR_QUEUES": [],
+    # For the sweeper. The two rates hold for each runtime and for all sweepers together.
+    # Runs and signals that a runtime is told about again. 0 stops it.
+    "RESENDS_PER_SECOND": 200,
+    # A younger row is still being told by the process that wrote it.
+    "RESEND_AFTER_SECONDS": 5,
+    # Open runs that are looked up in their runtime. 0 stops it.
+    "CHECKS_PER_SECOND": 50,
+    # A run is looked up again after this time. No run is taken for lost before its runtime has
+    # answered for as long after an outage.
+    "CHECK_AFTER_SECONDS": 300,
+    # If more than this share of the runs that were looked up is missing, none of them ends: then
+    # it is more likely that the runtime lost its memory. 1 ends them all the same.
+    "MAX_LOST_SHARE": 0.2,
 }
 _NEW_KEY = "openssl rand -base64 32"
 
@@ -50,6 +67,10 @@ class Cluster:
 
 def get(name: str) -> Any:
     return getattr(settings, f"FLOW_TEMPORAL_{name}", DEFAULTS[name])
+
+
+def seconds(name: str) -> timedelta:
+    return timedelta(seconds=get(name))
 
 
 def codec_keys() -> tuple[bytes, ...]:

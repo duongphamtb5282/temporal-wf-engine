@@ -78,11 +78,16 @@ def deliver(message: Message, row: FlowRun | FlowSignal) -> Delivery:
     except Exception as exc:  # noqa: BLE001 - whatever it is, the row is saved and the caller done
         _log(logging.ERROR, message, run, type(exc).__name__)
         return Delivery.FAILED
+    acknowledge(message, row)
+    return Delivery.ACKNOWLEDGED
+
+
+def acknowledge(message: Message, row: FlowRun | FlowSignal) -> None:
+    """Note that the runtime need not be told again. The first time stays."""
     column = message.value.acknowledged
     type(row).objects.filter(pk=row.pk, **{f"{column}__isnull": True}).update(
         **{column: clock.now()}
     )
-    return Delivery.ACKNOWLEDGED
 
 
 def _still_waits(run: FlowRun) -> bool:

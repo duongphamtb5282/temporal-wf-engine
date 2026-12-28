@@ -145,6 +145,8 @@ def test_signal_is_told_after_the_commit(
     assert before_the_commit == []
     assert remote.calls == [("signal", sent.pk)]
     assert _acknowledged(sent) == clock.now()
+    # The sweeper finds it by these.
+    assert (sent.runtime, sent.scope) == (REMOTE, run.scope)
     assert dispatched == []
 
 

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import authoring, views
+from . import authoring, graph, views
 
 app_name = "flow"
 
@@ -22,6 +22,12 @@ urlpatterns = [
     path("outbox/<uuid:message_id>/requeue/", authoring.requeue_outbox, name="requeue_outbox"),
     path("runs/", authoring.runs, name="runs"),
     path("runs/<uuid:run_id>/steps/", authoring.run_steps, name="run_steps"),
+    path("runs/<uuid:run_id>/graph/", graph.run_graph, name="run_graph"),
+    path(
+        "runs/<uuid:run_id>/graph/<str:step>/items/",
+        graph.run_graph_items,
+        name="run_graph_items",
+    ),
     path("runs/<uuid:run_id>/trace/", authoring.run_trace, name="run_trace"),
     path("audit/runs/<uuid:run_id>/", views.get_run_trail, name="run_trail"),
     path("audit/changes/", views.list_changes, name="audit_changes"),

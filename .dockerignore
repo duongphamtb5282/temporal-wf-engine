@@ -1,0 +1,10 @@
+.git
+.venv
+.env
+.nexus
+.claude-flow
+.swarm
+documents
+tests
+**/__pycache__
+**/*.egg-info
